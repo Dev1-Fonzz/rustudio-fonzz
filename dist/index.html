@@ -1,0 +1,4731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#191a1f" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Rustudio" />
+  <title>Rustudio Web</title>
+  <link rel="icon" href="/rustudio-256-f7cd843987d35f17.png" integrity="sha384-VxqKiClTrMZzZ28VQqvvcu4pSaldKw/ke7/VqWYonzacPTLj67tmW0zmiYXHG85F"/>
+  
+  
+  
+  
+  <script>// Real DOM Luau Script Editor overlay for Rustudio Web.
+// Mounted over the egui Script Editor's `code_rect` on wasm32 so users get 100%
+// native browser/OS text behavior: direct long-press Paste/Copy/Cut/Select All,
+// iOS/Android teardrop selection handles & magnifying loupe, 3-finger undo/paste,
+// spacebar trackpad cursor, native browser undo stack, and smooth inertial scroll.
+(() => {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  try {
+    const params = new URLSearchParams(window.location.search || "");
+    if (params.get("dom_editor") === "0") {
+      window.__rswScriptDomDisabled = true;
+      return;
+    }
+  } catch {}
+
+  const KEYWORDS = new Set([
+    "and", "break", "continue", "do", "else", "elseif", "end", "export",
+    "false", "for", "function", "if", "in", "local", "nil", "not", "or",
+    "repeat", "return", "then", "true", "type", "typeof", "until", "while",
+    "const",
+  ]);
+
+  const BUILTINS = new Set([
+    "game", "workspace", "script", "plugin", "shared", "_G", "_VERSION",
+    "Instance", "Vector3", "Vector2", "Vector3int16", "Vector2int16",
+    "CFrame", "Color3", "BrickColor", "UDim", "UDim2", "Rect", "Ray",
+    "Region3", "Region3int16", "NumberRange", "NumberSequence",
+    "NumberSequenceKeypoint", "ColorSequence", "ColorSequenceKeypoint",
+    "TweenInfo", "PhysicalProperties", "Faces", "Axes", "Font", "DateTime",
+    "Random", "OverlapParams", "RaycastParams", "Enum", "Content",
+    "SharedTable", "DockWidgetPluginGuiInfo", "SecurityCapabilities",
+    "task", "math", "string", "table", "buffer", "bit32", "coroutine",
+    "os", "utf8", "debug", "vector", "print", "warn", "error", "assert",
+    "pcall", "xpcall", "require", "pairs", "ipairs", "next", "tonumber",
+    "tostring", "select", "unpack", "setmetatable", "getmetatable",
+    "rawget", "rawset", "rawequal", "rawlen", "newproxy", "tick", "time",
+    "elapsedTime", "wait", "spawn", "delay", "settings", "UserSettings",
+  ]);
+
+  const TYPES = new Set([
+    "any", "boolean", "buffer", "never", "nil", "number", "string",
+    "thread", "unknown", "userdata",
+  ]);
+
+  const BLOCK_OPEN_RE = /\b(then|do|else|repeat)\s*$|\bfunction\b[^)]*\)\s*$|[\{\(]\s*$/;
+  const STYLE_ID = "rsw-script-overlay-style";
+
+  function injectStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = `
+#rsw-script-overlay {
+  position: fixed;
+  z-index: 20;
+  display: none;
+  box-sizing: border-box;
+  overflow: hidden;
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  -webkit-touch-callout: default !important;
+  -webkit-text-size-adjust: 100% !important;
+  text-size-adjust: 100% !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  touch-action: auto;
+  contain: layout style;
+}
+#rsw-script-overlay * {
+  box-sizing: border-box;
+  -webkit-text-size-adjust: 100% !important;
+  text-size-adjust: 100% !important;
+}
+#rsw-script-overlay.rsw-visible {
+  display: block;
+}
+#rsw-script-overlay.rsw-occluded {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.rsw-se-zoom-wrap {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+}
+.rsw-se-gutter {
+  flex: 0 0 auto;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  text-align: right;
+  padding: 6px 8px 32px 6px;
+  border-right: 1px solid var(--rsw-border, rgba(255,255,255,0.08));
+  background: var(--rsw-gutter-bg, #1c1d22);
+  color: var(--rsw-gutter-fg, #6e7681);
+  pointer-events: none;
+  position: relative;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+.rsw-se-gutter-inner {
+  will-change: transform;
+}
+.rsw-se-gl {
+  position: relative;
+  padding-right: 4px;
+  white-space: pre;
+}
+.rsw-se-gl.rsw-active {
+  color: var(--rsw-text, #e6edf3);
+}
+.rsw-se-gl.rsw-err::before,
+.rsw-se-gl.rsw-warn::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+}
+.rsw-se-gl.rsw-err::before { background: var(--rsw-err, #f85149); }
+.rsw-se-gl.rsw-warn::before { background: var(--rsw-warn, #d29922); }
+.rsw-se-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--rsw-bg, #1e1f24);
+}
+.rsw-se-active-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  background: var(--rsw-active-line, rgba(255,255,255,0.04));
+  z-index: 0;
+}
+.rsw-se-backdrop {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 6px 80px 80px 10px;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: pre;
+  word-wrap: normal;
+  word-break: normal;
+  overflow-wrap: normal;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: var(--rsw-font-px, 16px);
+  line-height: var(--rsw-line-px, 23px);
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: 0;
+  font-variant-ligatures: none;
+  tab-size: var(--rsw-tab, 4);
+  -moz-tab-size: var(--rsw-tab, 4);
+  color: var(--rsw-text, #d4d4d4);
+  z-index: 1;
+}
+.rsw-se-textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 6px 24px 32px 10px;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  resize: none;
+  -webkit-appearance: none;
+  appearance: none;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  -webkit-touch-callout: default !important;
+  touch-action: auto;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--rsw-caret, #ffffff);
+  white-space: pre;
+  word-wrap: normal;
+  word-break: normal;
+  overflow-wrap: normal;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: var(--rsw-font-px, 16px);
+  line-height: var(--rsw-line-px, 23px);
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: 0;
+  font-variant-ligatures: none;
+  tab-size: var(--rsw-tab, 4);
+  -moz-tab-size: var(--rsw-tab, 4);
+  z-index: 2;
+}
+.rsw-se-textarea::selection {
+  background: var(--rsw-sel, rgba(59, 130, 246, 0.45));
+  color: transparent;
+}
+.rsw-se-tok-kw { color: var(--rsw-kw, #f97583); }
+.rsw-se-tok-bi { color: var(--rsw-bi, #79c0ff); }
+.rsw-se-tok-ty { color: var(--rsw-ty, #7ee787); }
+.rsw-se-tok-str { color: var(--rsw-str, #a5d6ff); }
+.rsw-se-tok-num { color: var(--rsw-num, #f2cc60); }
+.rsw-se-tok-com { color: var(--rsw-com, #8b949e); }
+.rsw-se-tok-fn { color: var(--rsw-fn, #d2a8ff); }
+.rsw-se-tok-prop { color: var(--rsw-prop, #79c0ff); }
+.rsw-se-tok-op { color: var(--rsw-op, #c9d1d9); }
+.rsw-se-diag-err {
+  text-decoration: underline wavy var(--rsw-err, #f85149);
+  text-decoration-skip-ink: none;
+}
+.rsw-se-diag-warn {
+  text-decoration: underline wavy var(--rsw-warn, #d29922);
+  text-decoration-skip-ink: none;
+}
+.rsw-se-find {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  z-index: 6;
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--rsw-popup-bg, #25272e);
+  border: 1px solid var(--rsw-border, rgba(255,255,255,0.14));
+  box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+  color: var(--rsw-text, #e6edf3);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 12px;
+  max-width: calc(100% - 20px);
+}
+.rsw-se-find.rsw-open { display: flex; }
+.rsw-se-find-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rsw-se-find input {
+  width: 150px;
+  min-width: 80px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(0,0,0,0.28);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.rsw-se-find input:focus { border-color: #4f8ff7; }
+.rsw-se-find button {
+  padding: 3px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.06);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.rsw-se-find button:hover { background: rgba(255,255,255,0.14); }
+.rsw-se-find button.rsw-on { background: #3b6fd8; border-color: #5b8ff8; }
+.rsw-se-find-count {
+  min-width: 44px;
+  text-align: center;
+  opacity: 0.78;
+  font-size: 11px;
+}
+.rsw-se-ac {
+  position: absolute;
+  z-index: 7;
+  display: none;
+  flex-direction: column;
+  min-width: 200px;
+  max-width: 340px;
+  max-height: 210px;
+  overflow-y: auto;
+  border-radius: 6px;
+  background: var(--rsw-popup-bg, #25272e);
+  border: 1px solid var(--rsw-border, rgba(255,255,255,0.16));
+  box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--rsw-text, #e6edf3);
+  padding: 3px;
+}
+.rsw-se-ac.rsw-open { display: flex; }
+.rsw-se-ac-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rsw-se-ac-item.rsw-sel {
+  background: rgba(79, 143, 247, 0.34);
+}
+.rsw-se-ac-kind {
+  flex: 0 0 auto;
+  width: 16px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.8;
+  border-radius: 3px;
+  background: rgba(255,255,255,0.08);
+  padding: 1px 0;
+}
+.rsw-se-ac-label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rsw-se-ac-detail {
+  flex: 0 1 auto;
+  opacity: 0.62;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 130px;
+}
+`;
+    document.head.appendChild(style);
+  }
+
+  function escapeHtml(s) {
+    return s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  // Convert UTF-16 code unit index (textarea.selectionStart) <-> Unicode char index (Rust).
+  function utf16ToChar(str, u16) {
+    const end = Math.max(0, Math.min(str.length, u16 | 0));
+    let chars = 0;
+    for (let i = 0; i < end; ) {
+      const cp = str.codePointAt(i);
+      i += cp > 0xffff ? 2 : 1;
+      chars++;
+    }
+    return chars;
+  }
+
+  function charToUtf16(str, charIdx) {
+    const target = Math.max(0, charIdx | 0);
+    let chars = 0;
+    let i = 0;
+    while (i < str.length && chars < target) {
+      const cp = str.codePointAt(i);
+      i += cp > 0xffff ? 2 : 1;
+      chars++;
+    }
+    return i;
+  }
+
+  function countLongBracketLevel(src, pos) {
+    if (src.charCodeAt(pos) !== 91) return -1; // '['
+    let i = pos + 1;
+    while (i < src.length && src.charCodeAt(i) === 61) i++; // '='
+    if (i < src.length && src.charCodeAt(i) === 91) return i - pos - 1;
+    return -1;
+  }
+
+  function findLongBracketEnd(src, start, level) {
+    const close = "]" + "=".repeat(level) + "]";
+    const idx = src.indexOf(close, start);
+    return idx === -1 ? src.length : idx + close.length;
+  }
+
+  function isIdentStart(c) {
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+  }
+
+  function isIdentCont(c) {
+    return isIdentStart(c) || (c >= 48 && c <= 57);
+  }
+
+  function isDigit(c) {
+    return c >= 48 && c <= 57;
+  }
+
+  function tokenizeLuauToHtml(src, diagMap) {
+    const n = src.length;
+    const out = [];
+    let i = 0;
+    let line = 1;
+    let lineOpened = false;
+    let prevSigChar = "";
+
+    const openLineIfNeeded = () => {
+      if (lineOpened) return;
+      const sev = diagMap && diagMap.get(line);
+      if (sev === "error") {
+        out.push('<span class="rsw-se-diag-err">');
+        lineOpened = true;
+      } else if (sev === "warning") {
+        out.push('<span class="rsw-se-diag-warn">');
+        lineOpened = true;
+      }
+    };
+
+    const closeLineIfOpen = () => {
+      if (lineOpened) {
+        out.push("</span>");
+        lineOpened = false;
+      }
+    };
+
+    const emitMultiline = (cls, text) => {
+      let start = 0;
+      while (start <= text.length) {
+        const nl = text.indexOf("\n", start);
+        const seg = nl === -1 ? text.slice(start) : text.slice(start, nl);
+        if (seg.length > 0) {
+          openLineIfNeeded();
+          if (cls) out.push('<span class="', cls, '">', escapeHtml(seg), "</span>");
+          else out.push(escapeHtml(seg));
+        }
+        if (nl === -1) break;
+        closeLineIfOpen();
+        out.push("\n");
+        line++;
+        start = nl + 1;
+      }
+    };
+
+    while (i < n) {
+      const c = src.charCodeAt(i);
+
+      // Newline
+      if (c === 10) {
+        closeLineIfOpen();
+        out.push("\n");
+        line++;
+        i++;
+        continue;
+      }
+
+      // Whitespace
+      if (c === 32 || c === 9 || c === 13) {
+        let j = i + 1;
+        while (j < n) {
+          const d = src.charCodeAt(j);
+          if (d !== 32 && d !== 9 && d !== 13) break;
+          j++;
+        }
+        openLineIfNeeded();
+        out.push(src.slice(i, j));
+        i = j;
+        continue;
+      }
+
+      // Comments: -- and --[=[ ... ]=]
+      if (c === 45 && i + 1 < n && src.charCodeAt(i + 1) === 45) {
+        const lvl = countLongBracketLevel(src, i + 2);
+        if (lvl >= 0) {
+          const end = findLongBracketEnd(src, i + 4 + lvl, lvl);
+          emitMultiline("rsw-se-tok-com", src.slice(i, end));
+          i = end;
+        } else {
+          let nl = src.indexOf("\n", i + 2);
+          if (nl === -1) nl = n;
+          openLineIfNeeded();
+          out.push('<span class="rsw-se-tok-com">', escapeHtml(src.slice(i, nl)), "</span>");
+          i = nl;
+        }
+        continue;
+      }
+
+      // Long strings [[ ... ]] or [=[ ... ]=]
+      if (c === 91) {
+        const lvl = countLongBracketLevel(src, i);
+        if (lvl >= 0) {
+          const end = findLongBracketEnd(src, i + 2 + lvl, lvl);
+          emitMultiline("rsw-se-tok-str", src.slice(i, end));
+          prevSigChar = "]";
+          i = end;
+          continue;
+        }
+      }
+
+      // Quoted strings "...", '...', `...`
+      if (c === 34 || c === 39 || c === 96) {
+        const quote = c;
+        let j = i + 1;
+        while (j < n) {
+          const d = src.charCodeAt(j);
+          if (d === 92) {
+            j += 2;
+            continue;
+          }
+          if (d === quote) {
+            j++;
+            break;
+          }
+          if (d === 10 && quote !== 96) break;
+          j++;
+        }
+        emitMultiline("rsw-se-tok-str", src.slice(i, j));
+        prevSigChar = '"';
+        i = j;
+        continue;
+      }
+
+      // Numbers (decimal, hex 0x, binary 0b, float, scientific, underscores)
+      if (isDigit(c) || (c === 46 && i + 1 < n && isDigit(src.charCodeAt(i + 1)))) {
+        let j = i;
+        if (c === 48 && j + 1 < n && (src.charCodeAt(j + 1) === 120 || src.charCodeAt(j + 1) === 88 || src.charCodeAt(j + 1) === 98 || src.charCodeAt(j + 1) === 66)) {
+          j += 2;
+          while (j < n && (isIdentCont(src.charCodeAt(j)))) j++;
+        } else {
+          while (j < n && (isDigit(src.charCodeAt(j)) || src.charCodeAt(j) === 95)) j++;
+          if (j < n && src.charCodeAt(j) === 46 && src.charCodeAt(j + 1) !== 46) {
+            j++;
+            while (j < n && (isDigit(src.charCodeAt(j)) || src.charCodeAt(j) === 95)) j++;
+          }
+          if (j < n && (src.charCodeAt(j) === 101 || src.charCodeAt(j) === 69)) {
+            j++;
+            if (j < n && (src.charCodeAt(j) === 43 || src.charCodeAt(j) === 45)) j++;
+            while (j < n && (isDigit(src.charCodeAt(j)) || src.charCodeAt(j) === 95)) j++;
+          }
+        }
+        openLineIfNeeded();
+        out.push('<span class="rsw-se-tok-num">', src.slice(i, j), "</span>");
+        prevSigChar = "0";
+        i = j;
+        continue;
+      }
+
+      // Identifiers / Keywords / Builtins / Functions / Properties
+      if (isIdentStart(c)) {
+        let j = i + 1;
+        while (j < n && isIdentCont(src.charCodeAt(j))) j++;
+        const word = src.slice(i, j);
+        let k = j;
+        while (k < n && (src.charCodeAt(k) === 32 || src.charCodeAt(k) === 9)) k++;
+        const nextCh = k < n ? src.charCodeAt(k) : 0;
+        let cls = "";
+        if (KEYWORDS.has(word)) {
+          cls = "rsw-se-tok-kw";
+        } else if (prevSigChar === "." || prevSigChar === ":") {
+          cls = nextCh === 40 ? "rsw-se-tok-fn" : "rsw-se-tok-prop";
+        } else if (BUILTINS.has(word)) {
+          cls = "rsw-se-tok-bi";
+        } else if (TYPES.has(word) && (prevSigChar === ":" || prevSigChar === ">")) {
+          cls = "rsw-se-tok-ty";
+        } else if (nextCh === 40) {
+          cls = "rsw-se-tok-fn";
+        }
+        openLineIfNeeded();
+        if (cls) out.push('<span class="', cls, '">', word, "</span>");
+        else out.push(word);
+        prevSigChar = "a";
+        i = j;
+        continue;
+      }
+
+      // Punctuation / operators
+      const ch = src[i];
+      openLineIfNeeded();
+      if ("+-*/%^#=<>~.:".indexOf(ch) !== -1) {
+        out.push('<span class="rsw-se-tok-op">', escapeHtml(ch), "</span>");
+      } else {
+        out.push(escapeHtml(ch));
+      }
+      prevSigChar = ch;
+      i++;
+    }
+
+    closeLineIfOpen();
+    // Trailing newline keeps <pre> scrollHeight identical to <textarea> when ending with \n.
+    if (n === 0 || src.charCodeAt(n - 1) === 10) {
+      out.push("\n");
+    }
+    return out.join("");
+  }
+
+  function createDomEditor() {
+    injectStyles();
+
+    const root = document.createElement("div");
+    root.id = "rsw-script-overlay";
+
+    const gutter = document.createElement("div");
+    gutter.className = "rsw-se-gutter";
+    const gutterInner = document.createElement("div");
+    gutterInner.className = "rsw-se-gutter-inner";
+    gutter.appendChild(gutterInner);
+
+    const stage = document.createElement("div");
+    stage.className = "rsw-se-stage";
+
+    const activeLine = document.createElement("div");
+    activeLine.className = "rsw-se-active-line";
+
+    const backdrop = document.createElement("pre");
+    backdrop.className = "rsw-se-backdrop";
+    backdrop.setAttribute("aria-hidden", "true");
+
+    const ta = document.createElement("textarea");
+    ta.className = "rsw-se-textarea";
+    ta.setAttribute("wrap", "off");
+    ta.setAttribute("spellcheck", "false");
+    ta.setAttribute("autocorrect", "off");
+    ta.setAttribute("autocapitalize", "off");
+    ta.setAttribute("autocomplete", "off");
+    ta.setAttribute("data-gramm", "false");
+
+    // Built-in Find & Replace bar (lives inside overlay so never hidden behind it).
+    const findBar = document.createElement("div");
+    findBar.className = "rsw-se-find";
+    findBar.innerHTML = `
+      <div class="rsw-se-find-row">
+        <input type="text" class="rsw-se-find-q" placeholder="Find" spellcheck="false" autocomplete="off" />
+        <span class="rsw-se-find-count">0/0</span>
+        <button type="button" class="rsw-se-find-case" title="Match case">Aa</button>
+        <button type="button" class="rsw-se-find-prev" title="Previous">▲</button>
+        <button type="button" class="rsw-se-find-next" title="Next">▼</button>
+        <button type="button" class="rsw-se-find-close" title="Close">✕</button>
+      </div>
+      <div class="rsw-se-find-row rsw-se-replace-row" style="display:none">
+        <input type="text" class="rsw-se-find-r" placeholder="Replace" spellcheck="false" autocomplete="off" />
+        <button type="button" class="rsw-se-rep-one">Replace</button>
+        <button type="button" class="rsw-se-rep-all">All</button>
+      </div>
+    `;
+
+    // Floating Autocomplete popup (rendered inside overlay, driven by Rustudio's Luau engine).
+    const acPopup = document.createElement("div");
+    acPopup.className = "rsw-se-ac";
+
+    const zoomWrap = document.createElement("div");
+    zoomWrap.className = "rsw-se-zoom-wrap";
+
+    stage.appendChild(activeLine);
+    stage.appendChild(backdrop);
+    stage.appendChild(ta);
+    stage.appendChild(findBar);
+    stage.appendChild(acPopup);
+
+    zoomWrap.appendChild(gutter);
+    zoomWrap.appendChild(stage);
+    root.appendChild(zoomWrap);
+    document.body.appendChild(root);
+
+    const isTouchDevice = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
+    if (isTouchDevice) {
+      findBar.querySelectorAll("input").forEach((inp) => {
+        inp.style.fontSize = "16px";
+      });
+    }
+
+    const findInput = findBar.querySelector(".rsw-se-find-q");
+    const repInput = findBar.querySelector(".rsw-se-find-r");
+    const repRow = findBar.querySelector(".rsw-se-replace-row");
+    const findCount = findBar.querySelector(".rsw-se-find-count");
+    const findCaseBtn = findBar.querySelector(".rsw-se-find-case");
+
+    let scriptId = "";
+    let lastExternalVersion = -1;
+    let lastHighlightedText = null;
+    let lastDiagSig = "";
+    let lastGutterLines = -1;
+    let lastActiveLineNum = -1;
+    let lastAcSig = "";
+    let lastThemeSig = "";
+    let lastRectSig = "";
+    let fontSizePx = 14;
+    let lineHeightPx = 20;
+    let tabSize = 4;
+    let diagMap = new Map();
+    let acItems = [];
+    let acSelected = 0;
+    let acOpen = false;
+    let findCaseSensitive = false;
+    let findMatches = [];
+    let findMatchIdx = -1;
+    let isVisible = false;
+    let isOccluded = false;
+    let isFocused = false;
+    let wakeupFn = null;
+    let events = [];
+
+    const pushEvent = (ev) => {
+      events.push(ev);
+      if (typeof wakeupFn === "function") {
+        try { wakeupFn(); } catch {}
+      }
+    };
+
+    const currentLineCol = () => {
+      const val = ta.value;
+      const pos = ta.selectionStart || 0;
+      let line = 1;
+      let lastNl = -1;
+      for (let i = 0; i < pos; i++) {
+        if (val.charCodeAt(i) === 10) {
+          line++;
+          lastNl = i;
+        }
+      }
+      const col = utf16ToChar(val.slice(lastNl + 1, pos), pos - lastNl - 1) + 1;
+      return { line, col, pos };
+    };
+
+    const updateActiveLine = () => {
+      const { line } = currentLineCol();
+      const top = 6 + (line - 1) * lineHeightPx - ta.scrollTop;
+      activeLine.style.top = `${top}px`;
+      activeLine.style.height = `${lineHeightPx}px`;
+      if (line !== lastActiveLineNum) {
+        const prev = gutterInner.children[lastActiveLineNum - 1];
+        if (prev) prev.classList.remove("rsw-active");
+        const cur = gutterInner.children[line - 1];
+        if (cur) cur.classList.add("rsw-active");
+        lastActiveLineNum = line;
+      }
+    };
+
+    let suppressScrollEmit = false;
+    let lastEmittedTopLine = -1;
+    const emitScroll = () => {
+      if (suppressScrollEmit || !scriptId) return;
+      const topLine = ta.scrollTop / Math.max(1, lineHeightPx);
+      if (Math.abs(topLine - lastEmittedTopLine) < 0.05) return;
+      lastEmittedTopLine = topLine;
+      // Coalesce pending scroll events so rapid scrolling doesn't queue duplicates.
+      for (let i = events.length - 1; i >= 0; i--) {
+        if (events[i].kind === "scroll" && events[i].scriptId === scriptId) {
+          events[i].topLine = topLine;
+          if (typeof wakeupFn === "function") {
+            try { wakeupFn(); } catch {}
+          }
+          return;
+        }
+      }
+      pushEvent({ kind: "scroll", scriptId, topLine });
+    };
+
+    const syncScroll = () => {
+      backdrop.scrollTop = ta.scrollTop;
+      backdrop.scrollLeft = ta.scrollLeft;
+      gutterInner.style.transform = `translateY(${-ta.scrollTop}px)`;
+      updateActiveLine();
+      if (acOpen) positionAutocomplete();
+      emitScroll();
+    };
+
+    const renderGutter = (lineCount) => {
+      const digits = Math.max(2, String(lineCount).length);
+      gutter.style.minWidth = `${Math.max(36, digits * fontSizePx * 0.68 + 18)}px`;
+      const parts = [];
+      for (let ln = 1; ln <= lineCount; ln++) {
+        const sev = diagMap.get(ln);
+        let cls = "rsw-se-gl";
+        if (ln === lastActiveLineNum) cls += " rsw-active";
+        if (sev === "error") cls += " rsw-err";
+        else if (sev === "warning") cls += " rsw-warn";
+        parts.push(`<div class="${cls}" style="height:${lineHeightPx}px;line-height:${lineHeightPx}px">${ln}</div>`);
+      }
+      gutterInner.innerHTML = parts.join("");
+      lastGutterLines = lineCount;
+    };
+
+    const renderHighlight = (force) => {
+      const val = ta.value;
+      if (!force && val === lastHighlightedText) {
+        updateActiveLine();
+        return;
+      }
+      lastHighlightedText = val;
+      backdrop.innerHTML = tokenizeLuauToHtml(val, diagMap);
+      let lines = 1;
+      for (let i = 0; i < val.length; i++) {
+        if (val.charCodeAt(i) === 10) lines++;
+      }
+      if (force || lines !== lastGutterLines) {
+        renderGutter(lines);
+      }
+      syncScroll();
+    };
+
+    // Insert text through execCommand so native browser Ctrl+Z / iOS 3-finger undo works.
+    const insertTextPreservingUndo = (text, selStart, selEnd) => {
+      if (typeof selStart === "number") {
+        ta.selectionStart = selStart;
+        ta.selectionEnd = typeof selEnd === "number" ? selEnd : selStart;
+      }
+      let ok = false;
+      try {
+        ok = document.execCommand("insertText", false, text);
+      } catch {}
+      if (!ok) {
+        const s = ta.selectionStart;
+        const e = ta.selectionEnd;
+        ta.value = ta.value.slice(0, s) + text + ta.value.slice(e);
+        ta.selectionStart = ta.selectionEnd = s + text.length;
+        onUserInput();
+      }
+    };
+
+    const emitCursor = () => {
+      if (!scriptId) return;
+      const val = ta.value;
+      const s = utf16ToChar(val, ta.selectionStart || 0);
+      const e = utf16ToChar(val, ta.selectionEnd || 0);
+      pushEvent({
+        kind: "cursor",
+        scriptId,
+        selStart: s,
+        selEnd: e,
+      });
+    };
+
+    const onUserInput = () => {
+      renderHighlight(false);
+      if (findBar.classList.contains("rsw-open")) refreshFindMatches(false);
+      if (!scriptId) return;
+      const val = ta.value;
+      const s = utf16ToChar(val, ta.selectionStart || 0);
+      const e = utf16ToChar(val, ta.selectionEnd || 0);
+      pushEvent({
+        kind: "edit",
+        scriptId,
+        text: val,
+        selStart: s,
+        selEnd: e,
+      });
+    };
+
+    // Measure caret pixel coordinates inside `stage` for positioning the autocomplete popup.
+    const measureCaretStagePos = () => {
+      const { line, col } = currentLineCol();
+      // Approximate monospace glyph advance accurately using canvas 2d measureText.
+      if (!measureCaretStagePos._ctx) {
+        measureCaretStagePos._ctx = document.createElement("canvas").getContext("2d");
+      }
+      const mctx = measureCaretStagePos._ctx;
+      const cs = getComputedStyle(ta);
+      mctx.font = `${fontSizePx}px ${cs.fontFamily}`;
+      const val = ta.value;
+      const pos = ta.selectionStart || 0;
+      const lineStart = val.lastIndexOf("\n", Math.max(0, pos - 1)) + 1;
+      const before = val.slice(lineStart, pos).replace(/\t/g, " ".repeat(tabSize));
+      const x = 10 + mctx.measureText(before).width - ta.scrollLeft;
+      const y = 6 + (line - 1) * lineHeightPx - ta.scrollTop;
+      return { x, y };
+    };
+
+    const positionAutocomplete = () => {
+      if (!acOpen || acItems.length === 0) return;
+      const { x, y } = measureCaretStagePos();
+      const sw = stage.clientWidth || 300;
+      const sh = stage.clientHeight || 200;
+      const pw = Math.min(340, Math.max(200, acPopup.offsetWidth || 240));
+      const ph = Math.min(210, acPopup.offsetHeight || Math.min(acItems.length, 8) * 24 + 8);
+      const left = Math.max(4, Math.min(sw - pw - 4, x));
+      let top = y + lineHeightPx + 2;
+      if (top + ph > sh - 4 && y - ph - 2 >= 4) {
+        top = y - ph - 2;
+      }
+      top = Math.max(4, Math.min(sh - ph - 4, top));
+      acPopup.style.left = `${Math.round(left)}px`;
+      acPopup.style.top = `${Math.round(top)}px`;
+    };
+
+    const renderAutocomplete = () => {
+      if (!acOpen || acItems.length === 0) {
+        acPopup.classList.remove("rsw-open");
+        return;
+      }
+      const frag = document.createDocumentFragment();
+      for (let idx = 0; idx < acItems.length; idx++) {
+        const it = acItems[idx];
+        const row = document.createElement("div");
+        row.className = "rsw-se-ac-item" + (idx === acSelected ? " rsw-sel" : "");
+        row.dataset.idx = String(idx);
+        const kind = document.createElement("span");
+        kind.className = "rsw-se-ac-kind";
+        kind.textContent = it.kind || "·";
+        const label = document.createElement("span");
+        label.className = "rsw-se-ac-label";
+        label.textContent = it.label || "";
+        row.appendChild(kind);
+        row.appendChild(label);
+        if (it.detail) {
+          const det = document.createElement("span");
+          det.className = "rsw-se-ac-detail";
+          det.textContent = it.detail;
+          row.appendChild(det);
+        }
+        row.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          pushEvent({ kind: "accept_ac", scriptId, index: idx });
+        });
+        frag.appendChild(row);
+      }
+      acPopup.innerHTML = "";
+      acPopup.appendChild(frag);
+      acPopup.classList.add("rsw-open");
+      positionAutocomplete();
+      const selEl = acPopup.children[acSelected];
+      if (selEl && selEl.scrollIntoView) {
+        try { selEl.scrollIntoView({ block: "nearest" }); } catch {}
+      }
+    };
+
+    // Find & Replace helpers
+    const refreshFindMatches = (jump) => {
+      const q = findInput.value;
+      findMatches = [];
+      if (!q) {
+        findMatchIdx = -1;
+        findCount.textContent = "0/0";
+        return;
+      }
+      const hay = findCaseSensitive ? ta.value : ta.value.toLowerCase();
+      const needle = findCaseSensitive ? q : q.toLowerCase();
+      let pos = 0;
+      while (pos <= hay.length) {
+        const idx = hay.indexOf(needle, pos);
+        if (idx === -1) break;
+        findMatches.push([idx, idx + needle.length]);
+        pos = idx + Math.max(1, needle.length);
+      }
+      if (findMatches.length === 0) {
+        findMatchIdx = -1;
+        findCount.textContent = "0/0";
+        return;
+      }
+      if (jump) {
+        const cur = ta.selectionStart || 0;
+        let next = findMatches.findIndex(([s]) => s >= cur);
+        if (next === -1) next = 0;
+        selectFindMatch(next);
+      } else {
+        if (findMatchIdx >= findMatches.length) findMatchIdx = 0;
+        findCount.textContent = `${Math.max(0, findMatchIdx + 1)}/${findMatches.length}`;
+      }
+    };
+
+    const scrollToUtf16 = (pos) => {
+      const val = ta.value;
+      let ln = 1;
+      for (let i = 0; i < pos && i < val.length; i++) {
+        if (val.charCodeAt(i) === 10) ln++;
+      }
+      const targetY = Math.max(0, (ln - 1) * lineHeightPx - (stage.clientHeight || 200) * 0.4);
+      ta.scrollTop = targetY;
+      syncScroll();
+    };
+
+    const selectFindMatch = (idx) => {
+      if (findMatches.length === 0) return;
+      findMatchIdx = ((idx % findMatches.length) + findMatches.length) % findMatches.length;
+      const [s, e] = findMatches[findMatchIdx];
+      findCount.textContent = `${findMatchIdx + 1}/${findMatches.length}`;
+      ta.focus({ preventScroll: true });
+      ta.selectionStart = s;
+      ta.selectionEnd = e;
+      scrollToUtf16(s);
+      emitCursor();
+    };
+
+    const openFind = (showReplace) => {
+      findBar.classList.add("rsw-open");
+      repRow.style.display = showReplace ? "flex" : "none";
+      const s = ta.selectionStart || 0;
+      const e = ta.selectionEnd || 0;
+      if (e > s && e - s < 120) {
+        const sel = ta.value.slice(s, e);
+        if (!sel.includes("\n")) findInput.value = sel;
+      }
+      refreshFindMatches(false);
+      findInput.focus();
+      findInput.select();
+    };
+
+    const closeFind = () => {
+      findBar.classList.remove("rsw-open");
+      ta.focus({ preventScroll: true });
+    };
+
+    findInput.addEventListener("input", () => refreshFindMatches(false));
+    findInput.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (findMatches.length === 0) refreshFindMatches(true);
+        else selectFindMatch(findMatchIdx + (e.shiftKey ? -1 : 1));
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeFind();
+      }
+    });
+    repInput.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeFind();
+      }
+    });
+    findCaseBtn.addEventListener("click", () => {
+      findCaseSensitive = !findCaseSensitive;
+      findCaseBtn.classList.toggle("rsw-on", findCaseSensitive);
+      refreshFindMatches(false);
+    });
+    findBar.querySelector(".rsw-se-find-prev").addEventListener("click", () => selectFindMatch(findMatchIdx - 1));
+    findBar.querySelector(".rsw-se-find-next").addEventListener("click", () => selectFindMatch(findMatchIdx + 1));
+    findBar.querySelector(".rsw-se-find-close").addEventListener("click", closeFind);
+    findBar.querySelector(".rsw-se-rep-one").addEventListener("click", () => {
+      if (findMatchIdx < 0 || findMatchIdx >= findMatches.length) {
+        refreshFindMatches(true);
+        return;
+      }
+      const [s, e] = findMatches[findMatchIdx];
+      ta.focus({ preventScroll: true });
+      insertTextPreservingUndo(repInput.value, s, e);
+      refreshFindMatches(true);
+    });
+    findBar.querySelector(".rsw-se-rep-all").addEventListener("click", () => {
+      const q = findInput.value;
+      if (!q) return;
+      refreshFindMatches(false);
+      if (findMatches.length === 0) return;
+      const rep = repInput.value;
+      const val = ta.value;
+      let out = "";
+      let prev = 0;
+      for (const [s, e] of findMatches) {
+        out += val.slice(prev, s) + rep;
+        prev = e;
+      }
+      out += val.slice(prev);
+      ta.focus({ preventScroll: true });
+      insertTextPreservingUndo(out, 0, val.length);
+      refreshFindMatches(false);
+    });
+
+    // Prevent events inside the DOM Script Editor from leaking to eframe's window listeners.
+    const stopBubble = (e) => {
+      e.stopPropagation();
+    };
+    for (const evName of [
+      "pointerdown", "pointermove", "pointerup",
+      "mousedown", "mousemove", "mouseup",
+      "touchstart", "touchmove", "touchend",
+      "paste", "copy", "cut", "input", "beforeinput",
+      "compositionstart", "compositionupdate", "compositionend",
+      "keyup", "keypress",
+    ]) {
+      root.addEventListener(evName, stopBubble);
+    }
+
+    root.addEventListener("wheel", (e) => {
+      e.stopPropagation();
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 1 : -1;
+        pushEvent({ kind: "zoom", delta });
+      }
+    }, { passive: false });
+
+    ta.addEventListener("input", onUserInput);
+    ta.addEventListener("scroll", syncScroll, { passive: true });
+    ta.addEventListener("focus", () => {
+      isFocused = true;
+      pushEvent({ kind: "focus", focused: true });
+      updateActiveLine();
+    });
+    ta.addEventListener("blur", () => {
+      isFocused = false;
+      pushEvent({ kind: "focus", focused: false });
+    });
+    for (const ev of ["mouseup", "touchend", "keyup", "select"]) {
+      ta.addEventListener(ev, () => {
+        updateActiveLine();
+        emitCursor();
+      });
+    }
+    document.addEventListener("selectionchange", () => {
+      if (isVisible && !isOccluded && document.activeElement === ta) {
+        updateActiveLine();
+        emitCursor();
+      }
+    });
+
+    ta.addEventListener("keydown", (e) => {
+      const hasCtrl = !!(e.ctrlKey || e.metaKey);
+      const k = (e.key || "").toLowerCase();
+
+      // Forward F5 (Play) and Ctrl+S (Save) and Ctrl+Shift+F (Global Find) to Rustudio.
+      if (e.key === "F5") {
+        e.preventDefault();
+        e.stopPropagation();
+        pushEvent({ kind: "shortcut", action: "play" });
+        return;
+      }
+      if (hasCtrl && !e.altKey && !e.shiftKey && k === "s") {
+        e.preventDefault();
+        e.stopPropagation();
+        pushEvent({ kind: "shortcut", action: "save" });
+        return;
+      }
+      if (hasCtrl && e.shiftKey && k === "f") {
+        e.preventDefault();
+        e.stopPropagation();
+        pushEvent({ kind: "shortcut", action: "global_find" });
+        return;
+      }
+
+      // Stop bubbling to eframe so typing never triggers 3D viewport hotkeys / Delete part.
+      e.stopPropagation();
+
+      // Font zoom shortcuts
+      if (hasCtrl && !e.altKey && (k === "=" || k === "+")) {
+        e.preventDefault();
+        pushEvent({ kind: "zoom", delta: 1 });
+        return;
+      }
+      if (hasCtrl && !e.altKey && k === "-") {
+        e.preventDefault();
+        pushEvent({ kind: "zoom", delta: -1 });
+        return;
+      }
+      if (hasCtrl && !e.altKey && k === "0") {
+        e.preventDefault();
+        pushEvent({ kind: "zoom_reset" });
+        return;
+      }
+
+      // Built-in Find / Replace
+      if (hasCtrl && !e.altKey && !e.shiftKey && k === "f") {
+        e.preventDefault();
+        openFind(false);
+        return;
+      }
+      if (hasCtrl && !e.altKey && !e.shiftKey && k === "h") {
+        e.preventDefault();
+        openFind(true);
+        return;
+      }
+
+      // Ctrl+Space manual autocomplete
+      if (e.ctrlKey && !e.altKey && e.code === "Space") {
+        e.preventDefault();
+        const pos = utf16ToChar(ta.value, ta.selectionStart || 0);
+        pushEvent({ kind: "trigger_ac", scriptId, cursorChar: pos });
+        return;
+      }
+
+      // Toggle line comment (Ctrl+/)
+      if (hasCtrl && !e.altKey && !e.shiftKey && k === "/") {
+        e.preventDefault();
+        const val = ta.value;
+        const s = ta.selectionStart || 0;
+        const end = ta.selectionEnd || 0;
+        const lineStart = val.lastIndexOf("\n", Math.max(0, s - 1)) + 1;
+        let lineEnd = val.indexOf("\n", end);
+        if (lineEnd === -1) lineEnd = val.length;
+        const block = val.slice(lineStart, lineEnd);
+        const lines = block.split("\n");
+        const allCommented = lines.every((l) => l.trim() === "" || /^\s*--/.test(l));
+        const nextLines = lines.map((l) => {
+          if (l.trim() === "") return l;
+          if (allCommented) return l.replace(/^(\s*)-- ?/, "$1");
+          return l.replace(/^(\s*)/, "$1-- ");
+        });
+        insertTextPreservingUndo(nextLines.join("\n"), lineStart, lineEnd);
+        return;
+      }
+
+      // Autocomplete keyboard navigation
+      if (acOpen && acItems.length > 0) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          acSelected = (acSelected + 1) % acItems.length;
+          renderAutocomplete();
+          pushEvent({ kind: "select_ac", scriptId, index: acSelected });
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          acSelected = (acSelected - 1 + acItems.length) % acItems.length;
+          renderAutocomplete();
+          pushEvent({ kind: "select_ac", scriptId, index: acSelected });
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          acOpen = false;
+          renderAutocomplete();
+          pushEvent({ kind: "dismiss_ac", scriptId });
+          return;
+        }
+        if ((e.key === "Tab" || e.key === "Enter") && !hasCtrl && !e.altKey) {
+          e.preventDefault();
+          pushEvent({ kind: "accept_ac", scriptId, index: acSelected });
+          return;
+        }
+      }
+
+      // Escape closes Find bar if open
+      if (e.key === "Escape" && findBar.classList.contains("rsw-open")) {
+        e.preventDefault();
+        closeFind();
+        return;
+      }
+
+      // Tab / Shift+Tab indentation
+      if (e.key === "Tab" && !hasCtrl && !e.altKey) {
+        e.preventDefault();
+        const indent = " ".repeat(tabSize);
+        const val = ta.value;
+        const s = ta.selectionStart || 0;
+        const end = ta.selectionEnd || 0;
+        if (s === end && !e.shiftKey) {
+          insertTextPreservingUndo(indent);
+        } else {
+          const lineStart = val.lastIndexOf("\n", Math.max(0, s - 1)) + 1;
+          let lineEnd = val.indexOf("\n", end);
+          if (lineEnd === -1) lineEnd = val.length;
+          const block = val.slice(lineStart, lineEnd);
+          const lines = block.split("\n");
+          const outLines = lines.map((l) => {
+            if (e.shiftKey) {
+              if (l.startsWith("\t")) return l.slice(1);
+              let rm = 0;
+              while (rm < tabSize && rm < l.length && l[rm] === " ") rm++;
+              return l.slice(rm);
+            }
+            return indent + l;
+          });
+          const replaced = outLines.join("\n");
+          insertTextPreservingUndo(replaced, lineStart, lineEnd);
+          ta.selectionStart = lineStart;
+          ta.selectionEnd = lineStart + replaced.length;
+        }
+        return;
+      }
+
+      // Smart Enter auto-indent
+      if (e.key === "Enter" && !hasCtrl && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        const val = ta.value;
+        const s = ta.selectionStart || 0;
+        const lineStart = val.lastIndexOf("\n", Math.max(0, s - 1)) + 1;
+        const beforeCursor = val.slice(lineStart, s);
+        const m = beforeCursor.match(/^([ \t]*)/);
+        let indent = m ? m[1] : "";
+        if (BLOCK_OPEN_RE.test(beforeCursor.trimEnd())) {
+          indent += " ".repeat(tabSize);
+        }
+        insertTextPreservingUndo("\n" + indent);
+        return;
+      }
+    });
+
+    return {
+      isInside(target) {
+        return !!(target && target.closest && target.closest("#rsw-script-overlay"));
+      },
+      isFocused() {
+        return isVisible && (document.activeElement === ta || root.contains(document.activeElement));
+      },
+      setWakeup(fn) {
+        wakeupFn = fn;
+      },
+      takeEvents() {
+        if (events.length === 0) return [];
+        const out = events;
+        events = [];
+        return out;
+      },
+      hide() {
+        if (isVisible) {
+          isVisible = false;
+          root.classList.remove("rsw-visible");
+          root.classList.remove("rsw-occluded");
+          if (root.contains(document.activeElement)) {
+            try { document.activeElement.blur(); } catch {}
+          }
+        }
+      },
+      setOccluded(occluded) {
+        const next = !!occluded;
+        if (isOccluded !== next) {
+          isOccluded = next;
+          root.classList.toggle("rsw-occluded", next);
+        }
+      },
+      execCommand(cmd, arg) {
+        if (!isVisible) return;
+        if (cmd === "focus") {
+          ta.focus({ preventScroll: true });
+        } else if (cmd === "blur") {
+          ta.blur();
+        } else if (cmd === "open_find") {
+          openFind(false);
+        } else if (cmd === "open_replace") {
+          openFind(true);
+        } else if (cmd === "select_all") {
+          ta.focus({ preventScroll: true });
+          ta.select();
+          try { ta.setSelectionRange(0, ta.value.length); } catch {}
+          emitCursor();
+        } else if (cmd === "undo") {
+          ta.focus({ preventScroll: true });
+          try { document.execCommand("undo"); } catch {}
+        } else if (cmd === "redo") {
+          ta.focus({ preventScroll: true });
+          try { document.execCommand("redo"); } catch {}
+        } else if (cmd === "insert" && typeof arg === "string") {
+          ta.focus({ preventScroll: true });
+          insertTextPreservingUndo(arg);
+        }
+      },
+      sync(cfg) {
+        if (!cfg || !cfg.visible) {
+          this.hide();
+          return;
+        }
+        const cv = document.getElementById("rustudio_canvas");
+        const cr = cv ? cv.getBoundingClientRect() : { left: 0, top: 0 };
+        const left = cr.left + (cfg.x || 0);
+        const top = cr.top + (cfg.y || 0);
+        const width = Math.max(0, cfg.w || 0);
+        const height = Math.max(0, cfg.h || 0);
+
+        const desiredFont = Math.max(8, Math.min(48, cfg.fontPx || 14));
+        // On iOS Safari, focusing a <textarea> with computed font-size < 16px
+        // triggers automatic page zoom (desyncing the fixed overlay from the canvas).
+        // Keep the layout font >= 16px on touch devices and CSS-scale the wrapper
+        // down so visual size matches Rustudio exactly with ZERO Safari zoom.
+        const renderScale = (isTouchDevice && desiredFont < 16) ? (desiredFont / 16) : 1;
+        const nextFont = isTouchDevice && desiredFont < 16 ? 16 : desiredFont;
+        const nextLine = Math.max(12, Math.round(nextFont * 1.42));
+        const nextTab = Math.max(1, Math.min(8, cfg.tabSize || 4));
+
+        const rectSig = `${Math.round(left)},${Math.round(top)},${Math.round(width)},${Math.round(height)},${renderScale.toFixed(4)}`;
+        if (rectSig !== lastRectSig) {
+          root.style.left = `${left}px`;
+          root.style.top = `${top}px`;
+          root.style.width = `${width}px`;
+          root.style.height = `${height}px`;
+          if (renderScale < 0.999) {
+            zoomWrap.style.width = `${width / renderScale}px`;
+            zoomWrap.style.height = `${height / renderScale}px`;
+            zoomWrap.style.transform = `scale(${renderScale})`;
+          } else {
+            zoomWrap.style.width = "100%";
+            zoomWrap.style.height = "100%";
+            zoomWrap.style.transform = "none";
+          }
+          lastRectSig = rectSig;
+        }
+
+        const themeSig = `${nextFont}|${nextLine}|${nextTab}|${cfg.themeSig || ""}`;
+        if (themeSig !== lastThemeSig) {
+          fontSizePx = nextFont;
+          lineHeightPx = nextLine;
+          tabSize = nextTab;
+          root.style.fontSize = `${fontSizePx}px`;
+          root.style.lineHeight = `${lineHeightPx}px`;
+          gutter.style.fontSize = `${fontSizePx}px`;
+          gutter.style.lineHeight = `${lineHeightPx}px`;
+          root.style.setProperty("--rsw-font-px", `${fontSizePx}px`);
+          root.style.setProperty("--rsw-line-px", `${lineHeightPx}px`);
+          root.style.setProperty("--rsw-tab", String(tabSize));
+          if (cfg.colors) {
+            for (const [k, v] of Object.entries(cfg.colors)) {
+              root.style.setProperty(`--rsw-${k}`, v);
+            }
+          }
+          lastThemeSig = themeSig;
+          renderGutter(Math.max(1, lastGutterLines));
+          updateActiveLine();
+        }
+
+        ta.readOnly = !!cfg.readOnly;
+
+        const switched = cfg.scriptId !== scriptId;
+        scriptId = cfg.scriptId || "";
+
+        // Update diagnostics map if changed.
+        const nextDiagSig = cfg.diagSig || "";
+        let diagsChanged = false;
+        if (nextDiagSig !== lastDiagSig) {
+          lastDiagSig = nextDiagSig;
+          diagMap = new Map();
+          if (Array.isArray(cfg.diags)) {
+            for (const d of cfg.diags) {
+              const ln = d.line | 0;
+              const prev = diagMap.get(ln);
+              if (!prev || d.severity === "error") {
+                diagMap.set(ln, d.severity);
+              }
+            }
+          }
+          diagsChanged = true;
+        }
+
+        // Apply external text updates (tab switch, undo/redo, format, autocomplete accept,
+        // mobile toolbar insert, Team Create edit) without clobbering active typing.
+        const extVer = typeof cfg.textVersion === "number" ? cfg.textVersion : 0;
+        if (switched || extVer !== lastExternalVersion) {
+          lastExternalVersion = extVer;
+          const nextText = typeof cfg.text === "string" ? cfg.text : "";
+          if (ta.value !== nextText) {
+            const prevScrollTop = ta.scrollTop;
+            const prevScrollLeft = ta.scrollLeft;
+            ta.value = nextText;
+            if (!switched) {
+              ta.scrollTop = prevScrollTop;
+              ta.scrollLeft = prevScrollLeft;
+            } else {
+              ta.scrollTop = 0;
+              ta.scrollLeft = 0;
+            }
+          }
+          renderHighlight(true);
+        } else if (diagsChanged) {
+          renderHighlight(true);
+        }
+
+        if (Array.isArray(cfg.setCursor) && cfg.setCursor.length === 2) {
+          const s = charToUtf16(ta.value, cfg.setCursor[0]);
+          const e = charToUtf16(ta.value, cfg.setCursor[1]);
+          ta.selectionStart = s;
+          ta.selectionEnd = e;
+          updateActiveLine();
+        }
+
+        if (typeof cfg.scrollTopLine === "number" && Number.isFinite(cfg.scrollTopLine)) {
+          suppressScrollEmit = true;
+          const maxScroll = Math.max(0, ta.scrollHeight - ta.clientHeight);
+          ta.scrollTop = Math.max(0, Math.min(maxScroll, cfg.scrollTopLine * lineHeightPx));
+          lastEmittedTopLine = ta.scrollTop / Math.max(1, lineHeightPx);
+          syncScroll();
+          suppressScrollEmit = false;
+        }
+
+        if (typeof cfg.gotoLine === "number" && cfg.gotoLine >= 1) {
+          const val = ta.value;
+          let ln = 1;
+          let idx = 0;
+          while (ln < cfg.gotoLine && idx < val.length) {
+            const nl = val.indexOf("\n", idx);
+            if (nl === -1) { idx = val.length; break; }
+            idx = nl + 1;
+            ln++;
+          }
+          ta.selectionStart = idx;
+          ta.selectionEnd = idx;
+          scrollToUtf16(idx);
+          ta.focus({ preventScroll: true });
+        }
+
+        if (cfg.openFind) {
+          openFind(false);
+        }
+        if (cfg.requestFocus && !cfg.occluded) {
+          ta.focus({ preventScroll: true });
+        }
+
+        // Sync autocomplete popup state.
+        const nextAcSig = cfg.acSig || "";
+        if (nextAcSig !== lastAcSig) {
+          lastAcSig = nextAcSig;
+          acOpen = !!cfg.acOpen;
+          acSelected = cfg.acSelected | 0;
+          acItems = Array.isArray(cfg.acItems) ? cfg.acItems : [];
+          renderAutocomplete();
+        }
+
+        if (!isVisible) {
+          isVisible = true;
+          root.classList.add("rsw-visible");
+          renderHighlight(true);
+        }
+        this.setOccluded(!!cfg.occluded);
+      },
+    };
+  }
+
+  const init = () => {
+    if (!window.__rswScriptDom) {
+      window.__rswScriptDom = createDomEditor();
+    }
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
+  }
+})();
+</script>
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  
+<script type="module">
+import init, * as bindings from '/rustudio-web-4188e566fc4006e4.js';
+
+const wasm = await init({ module_or_path: '/rustudio-web-3f12b5d0177f724e_bg.wasm' });
+
+
+window.wasmBindings = bindings;
+
+
+dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
+
+</script>
+  <script>
+    // Cache #rustudio_canvas CSS dimensions via ResizeObserver so Rust's
+    // raw_input_hook never forces a synchronous getBoundingClientRect() reflow
+    // on every frame. Also keep mobile browsers pinned to scroll (0, 0) and
+    // force #rustudio_canvas to match the true full viewport height so iOS
+    // Safari rotation / keyboard / toolbar transitions never leave a stale
+    // #19191b dark bar exposed at the bottom.
+    window.__rswCanvasCss = [0, 0];
+    window.addEventListener("DOMContentLoaded", () => {
+      const cv = document.getElementById("rustudio_canvas");
+      if (!cv) return;
+      // Harden eframe's hidden text_agent <input> on mobile browsers so iOS/Android
+      // keyboards do not auto-correct Luau identifiers or mangle punctuation, and
+      // detect when the user dismisses the OS keyboard (e.g. iOS Done ✓) so egui
+      // surrenders focus and future scroll-releases don't re-open the keyboard.
+      let inputBlurredFlag = false;
+      let textAgentEl = null;
+      window.__rswTextRects = [];
+      window.__rswDoubleTapTextRects = [];
+      window.__rswTakeInputBlurred = () => {
+        const v = inputBlurredFlag;
+        inputBlurredFlag = false;
+        return v;
+      };
+      const patchTextAgent = (el) => {
+        if (!el || el.tagName !== "INPUT") return;
+        if (window.__rswScriptDom && window.__rswScriptDom.isInside(el)) return;
+        if (el.parentNode === cv.parentNode || el.style.width === "1px") {
+          textAgentEl = el;
+        }
+        el.setAttribute("autocorrect", "off");
+        el.setAttribute("autocomplete", "off");
+        el.setAttribute("autocapitalize", "off");
+        el.setAttribute("spellcheck", "false");
+        el.setAttribute("data-gramm", "false");
+        if (!el.__rswBlurHooked) {
+          el.__rswBlurHooked = true;
+          const ZWS = "\u200B";
+          el.addEventListener("blur", () => {
+            if (el.value === ZWS) el.value = "";
+            // Defer one microtask so eframe's synchronous touchend
+            // `set_focus(false); set_focus(true)` re-focus isn't treated as a dismiss.
+            queueMicrotask(() => {
+              if (document.activeElement !== el) {
+                inputBlurredFlag = true;
+              }
+            });
+          });
+          el.addEventListener("focus", () => {
+            inputBlurredFlag = false;
+          });
+          // iOS Safari stops repeating Backspace when an <input> is empty (hasText == false).
+          // eframe clears el.value to "" on Backspace/Enter/special keydowns, so holding
+          // Backspace only fires once. Keep a zero-width sentinel ("\u200B") in el.value
+          // whenever it would otherwise be empty while focused, and strip it in a capture-phase
+          // document `input` listener before eframe reads el.value.
+          const isTouch = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
+          if (isTouch) {
+            let lastBsHandledAt = 0;
+            let lastEnterHandledAt = 0;
+            let hasZwsSentinel = false;
+            const seedZws = () => {
+              if (document.activeElement === el && el.value === "") {
+                el.value = ZWS;
+                hasZwsSentinel = true;
+                try { el.setSelectionRange(1, 1); } catch {}
+              } else {
+                hasZwsSentinel = (el.value === ZWS);
+              }
+            };
+            const fireSyntheticBs = () => {
+              const synth = new KeyboardEvent("keydown", {
+                key: "Backspace",
+                code: "Backspace",
+                keyCode: 8,
+                which: 8,
+                repeat: true,
+                bubbles: true,
+                cancelable: true,
+              });
+              try {
+                if (synth.keyCode !== 8) {
+                  Object.defineProperty(synth, "keyCode", { get: () => 8 });
+                }
+                if (synth.which !== 8) {
+                  Object.defineProperty(synth, "which", { get: () => 8 });
+                }
+              } catch {}
+              synth.__rswSyntheticBs = true;
+              el.dispatchEvent(synth);
+            };
+            const fireSyntheticEnter = () => {
+              const now = performance.now();
+              if (now - lastEnterHandledAt < 35) return;
+              lastEnterHandledAt = now;
+              for (const type of ["keydown", "keyup"]) {
+                const synth = new KeyboardEvent(type, {
+                  key: "Enter",
+                  code: "Enter",
+                  keyCode: 13,
+                  which: 13,
+                  bubbles: true,
+                  cancelable: true,
+                });
+                try {
+                  if (synth.keyCode !== 13) {
+                    Object.defineProperty(synth, "keyCode", { get: () => 13 });
+                  }
+                  if (synth.which !== 13) {
+                    Object.defineProperty(synth, "which", { get: () => 13 });
+                  }
+                } catch {}
+                synth.__rswSyntheticEnter = true;
+                el.dispatchEvent(synth);
+              }
+            };
+            el.addEventListener("focus", () => {
+              inputBlurredFlag = false;
+              queueMicrotask(seedZws);
+            });
+            queueMicrotask(seedZws);
+            document.addEventListener("touchend", () => queueMicrotask(seedZws), { passive: true });
+            el.addEventListener("compositionstart", () => {
+              if (el.value === ZWS) {
+                el.value = "";
+                hasZwsSentinel = false;
+              }
+            }, true);
+            el.addEventListener("keydown", (e) => {
+              if (e.__rswSyntheticBs || e.__rswSyntheticEnter) return;
+              if (e.key === "Enter") {
+                lastEnterHandledAt = performance.now();
+                queueMicrotask(seedZws);
+              } else if (e.keyCode === 13) {
+                e.preventDefault();
+                fireSyntheticEnter();
+                queueMicrotask(seedZws);
+              } else if (e.key === "Backspace" && e.keyCode !== 0 && e.keyCode !== 229) {
+                lastBsHandledAt = performance.now();
+                // eframe already cleared el.value = "" synchronously in its earlier
+                // bubble listener; re-seed synchronously before dispatchEvent returns
+                // so UIKit still sees hasText == true and keeps repeating.
+                seedZws();
+                queueMicrotask(seedZws);
+              } else if (e.key && e.key.length > 1) {
+                queueMicrotask(seedZws);
+              }
+            }, false);
+            el.addEventListener("beforeinput", (e) => {
+              const t = e.inputType || "";
+              if (t === "insertLineBreak" || t === "insertParagraph") {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                fireSyntheticEnter();
+                queueMicrotask(seedZws);
+                return;
+              }
+              if ((t === "deleteContentBackward" || t === "deleteWordBackward") && el.value === ZWS) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                const now = performance.now();
+                if (now - lastBsHandledAt >= 35) {
+                  lastBsHandledAt = now;
+                  fireSyntheticBs();
+                }
+                seedZws();
+                queueMicrotask(seedZws);
+              }
+            }, true);
+            document.addEventListener("input", (e) => {
+              if (e.target !== el) return;
+              const t = e.inputType || "";
+              if (t === "insertLineBreak" || t === "insertParagraph") {
+                if (el.value.replaceAll(ZWS, "") === "" || el.value.includes("\n") || el.value.includes("\r")) {
+                  el.value = "";
+                  fireSyntheticEnter();
+                  queueMicrotask(seedZws);
+                  return;
+                }
+              }
+              if ((t === "deleteContentBackward" || t === "deleteWordBackward") && el.value === "") {
+                if (hasZwsSentinel) {
+                  const now = performance.now();
+                  if (now - lastBsHandledAt >= 35) {
+                    lastBsHandledAt = now;
+                    fireSyntheticBs();
+                  }
+                }
+                hasZwsSentinel = false;
+                queueMicrotask(seedZws);
+                return;
+              }
+              if (el.value.includes(ZWS)) {
+                const start = el.selectionStart;
+                const end = el.selectionEnd;
+                const strippedStart = typeof start === "number"
+                  ? el.value.slice(0, start).replaceAll(ZWS, "").length
+                  : null;
+                const strippedEnd = typeof end === "number"
+                  ? el.value.slice(0, end).replaceAll(ZWS, "").length
+                  : null;
+                el.value = el.value.replaceAll(ZWS, "");
+                if (strippedStart !== null && strippedEnd !== null) {
+                  try { el.setSelectionRange(strippedStart, strippedEnd); } catch {}
+                }
+              }
+              hasZwsSentinel = (el.value === ZWS);
+              if (el.value === "") queueMicrotask(seedZws);
+            }, true);
+          }
+        }
+      };
+      document.addEventListener("focusin", (e) => patchTextAgent(e.target), true);
+      if (typeof MutationObserver !== "undefined" && document.body) {
+        new MutationObserver((muts) => {
+          for (const m of muts) {
+            for (const n of m.addedNodes) {
+              if (n && n.tagName === "INPUT") patchTextAgent(n);
+            }
+          }
+        }).observe(document.body, { childList: true, subtree: true });
+      }
+      // On touch browsers (especially iOS/iPadOS Safari), focusing eframe's hidden
+      // text_agent inside requestAnimationFrame does NOT open the virtual keyboard
+      // unless text_agent is focused synchronously during a `touchend` user gesture.
+      // Rust publishes canvas-relative CSS rects for unobscured Roblox TextBoxes
+      // (single-tap) and Edit-mode TextLabels/TextButtons (double-tap) so tapping
+      // them focuses text_agent synchronously before eframe's bubble `touchend` runs.
+      const isTouchBrowser = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
+      if (isTouchBrowser) {
+        const touchStarts = new Map();
+        let lastTapAt = 0;
+        let lastTapX = 0;
+        let lastTapY = 0;
+        const hitsAnyRect = (arr, x, y) => {
+          if (!Array.isArray(arr) || arr.length < 4) return false;
+          for (let i = 0; i + 3 < arr.length; i += 4) {
+            if (x >= arr[i] && x <= arr[i + 2] && y >= arr[i + 1] && y <= arr[i + 3]) {
+              return true;
+            }
+          }
+          return false;
+        };
+        document.addEventListener("touchstart", (e) => {
+          if (!e.touches || e.touches.length <= 1) touchStarts.clear();
+          const changed = e.changedTouches;
+          if (!changed) return;
+          for (let i = 0; i < changed.length; i++) {
+            const t = changed[i];
+            touchStarts.set(t.identifier, [t.clientX, t.clientY]);
+          }
+        }, { capture: true, passive: true });
+        document.addEventListener("touchcancel", (e) => {
+          const changed = e.changedTouches;
+          if (!changed) return;
+          for (let i = 0; i < changed.length; i++) {
+            touchStarts.delete(changed[i].identifier);
+          }
+        }, { capture: true, passive: true });
+        document.addEventListener("touchend", (e) => {
+          if (window.__rswScriptDom && window.__rswScriptDom.isInside(e.target)) return;
+          const changed = e.changedTouches;
+          if (!changed || changed.length === 0) return;
+          const t = changed[0];
+          const start = touchStarts.get(t.identifier);
+          touchStarts.delete(t.identifier);
+          if (e.touches && e.touches.length > 0) return;
+          if (start && Math.hypot(t.clientX - start[0], t.clientY - start[1]) > 18) return;
+          if (!textAgentEl || !textAgentEl.isConnected) return;
+          const cr = cv.getBoundingClientRect();
+          if (cr.width <= 0 || cr.height <= 0) return;
+          const x = t.clientX - cr.left;
+          const y = t.clientY - cr.top;
+          if (x < 0 || y < 0 || x > cr.width || y > cr.height) return;
+          const now = performance.now();
+          const isDbl = (now - lastTapAt) < 450 && Math.hypot(x - lastTapX, y - lastTapY) < 36;
+          lastTapAt = now;
+          lastTapX = x;
+          lastTapY = y;
+          const hit = hitsAnyRect(window.__rswTextRects, x, y) || (isDbl && hitsAnyRect(window.__rswDoubleTapTextRects, x, y));
+          if (hit && document.activeElement !== textAgentEl) {
+            try {
+              const cx = Math.max(0, Math.min(cr.width, x));
+              const cy = Math.max(0, Math.min(cr.height, y));
+              textAgentEl.style.left = `${cv.offsetLeft + cx}px`;
+              textAgentEl.style.top = `${cv.offsetTop + cy}px`;
+            } catch {}
+            inputBlurredFlag = false;
+            try {
+              textAgentEl.focus({ preventScroll: true });
+            } catch {
+              try { textAgentEl.focus(); } catch {}
+            }
+          }
+        }, { capture: true, passive: true });
+      }
+      const sync = () => {
+        const vv = window.visualViewport;
+        if (
+          window.scrollX !== 0 ||
+          window.scrollY !== 0 ||
+          (vv && (vv.offsetTop !== 0 || vv.offsetLeft !== 0))
+        ) {
+          window.scrollTo(0, 0);
+        }
+        const isMob = typeof window.__rswIsMobile === "function" && window.__rswIsMobile();
+        if (isMob) {
+          const isStandalone =
+            (window.navigator && window.navigator.standalone === true) ||
+            (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+          const rootRect = document.documentElement.getBoundingClientRect();
+          const targetW = Math.max(
+            window.innerWidth || 0,
+            document.documentElement.clientWidth || 0,
+            Math.round(rootRect.width) || 0,
+            vv ? Math.ceil(vv.width) : 0
+          );
+          const targetH = Math.max(
+            window.innerHeight || 0,
+            document.documentElement.clientHeight || 0,
+            isStandalone ? (Math.round(rootRect.height) || 0) : 0,
+            vv ? Math.ceil(vv.height) : 0
+          );
+          if (targetW > 0 && targetH > 0) {
+            const curR = cv.getBoundingClientRect();
+            if (Math.abs(curR.width - targetW) > 0.5 || Math.abs(curR.height - targetH) > 0.5 || Math.abs(curR.top) > 0.5) {
+              cv.style.top = "0px";
+              cv.style.left = "0px";
+              cv.style.width = `${targetW}px`;
+              cv.style.height = `${targetH}px`;
+            }
+          }
+        }
+        const r = cv.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          window.__rswCanvasCss = [r.width, r.height];
+        }
+      };
+      const syncStaggered = () => {
+        sync();
+        setTimeout(sync, 80);
+        setTimeout(sync, 250);
+        setTimeout(sync, 600);
+      };
+      sync();
+      if (typeof ResizeObserver !== "undefined") {
+        new ResizeObserver((entries) => {
+          for (const e of entries) {
+            const box = e.contentRect;
+            if (box && box.width > 0 && box.height > 0) {
+              window.__rswCanvasCss = [box.width, box.height];
+            } else {
+              sync();
+            }
+          }
+        }).observe(cv);
+      }
+      window.addEventListener("resize", syncStaggered, { passive: true });
+      window.addEventListener("orientationchange", syncStaggered, { passive: true });
+      window.addEventListener("focusout", syncStaggered, { passive: true });
+      window.addEventListener("pageshow", syncStaggered, { passive: true });
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) syncStaggered();
+      }, { passive: true });
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", sync, { passive: true });
+        window.visualViewport.addEventListener("scroll", sync, { passive: true });
+      }
+      if (typeof window.__rswIsMobile === "function" && window.__rswIsMobile()) {
+        setInterval(sync, 1000);
+      }
+    });
+
+    // Prompt before closing or reloading the browser tab when a place has
+    // unsaved changes (or an upload / uncommitted Team Create edits).
+    (() => {
+      let hasUnsavedChanges = false;
+      window.__rswSetUnsavedChanges = (dirty) => {
+        hasUnsavedChanges = !!dirty;
+      };
+      window.addEventListener("beforeunload", (e) => {
+        if (!hasUnsavedChanges) return;
+        e.preventDefault();
+        // Required by Chromium / Safari to display the native confirmation prompt.
+        e.returnValue = "";
+        return "";
+      });
+    })();
+
+    // HTML5 Pointer Lock + raw mouse delta bridge for Shift Lock, First Person,
+    // and right-click orbit camera on web.
+    (() => {
+      let wantLock = false;
+      let cursorVisible = true;
+      let lockDx = 0;
+      let lockDy = 0;
+      let justLocked = false;
+
+      const getCanvas = () => document.getElementById("rustudio_canvas");
+      const applyCursor = () => {
+        const cv = getCanvas();
+        if (!cv) return;
+        cv.style.cursor = cursorVisible ? "" : "none";
+      };
+      const tryRequestLock = () => {
+        if (!wantLock) return;
+        const cv = getCanvas();
+        if (!cv || typeof cv.requestPointerLock !== "function") return;
+        if (document.pointerLockElement === cv) return;
+        try {
+          const p = cv.requestPointerLock({ unadjustedMovement: true });
+          if (p && typeof p.catch === "function") {
+            p.catch(() => {
+              // Fallback for browsers that reject unadjustedMovement
+              try {
+                const p2 = cv.requestPointerLock();
+                if (p2 && typeof p2.catch === "function") p2.catch(() => {});
+              } catch {}
+            });
+          }
+        } catch {
+          try {
+            const p2 = cv.requestPointerLock();
+            if (p2 && typeof p2.catch === "function") p2.catch(() => {});
+          } catch {}
+        }
+      };
+
+      window.__rswSetPointerLock = (on) => {
+        wantLock = !!on;
+        if (wantLock) {
+          tryRequestLock();
+        } else {
+          lockDx = 0;
+          lockDy = 0;
+          if (document.pointerLockElement && typeof document.exitPointerLock === "function") {
+            try { document.exitPointerLock(); } catch {}
+          }
+        }
+      };
+      window.__rswSetCursorVisible = (vis) => {
+        cursorVisible = !!vis;
+        applyCursor();
+      };
+      window.__rswTakeLockDelta = () => {
+        const out = [lockDx, lockDy];
+        lockDx = 0;
+        lockDy = 0;
+        return out;
+      };
+
+      document.addEventListener("pointerlockchange", () => {
+        const cv = getCanvas();
+        lockDx = 0;
+        lockDy = 0;
+        justLocked = !!(cv && document.pointerLockElement === cv);
+        applyCursor();
+      });
+      // Capture phase is required: eframe installs a bubble-phase `mousemove`
+      // listener on `document` that calls `event.stopPropagation()`, which
+      // would otherwise prevent a bubble-phase `window` listener from ever
+      // seeing `movementX` / `movementY` under Pointer Lock.
+      window.addEventListener("mousemove", (e) => {
+        const cv = getCanvas();
+        if (!cv || document.pointerLockElement !== cv) return;
+        const dx = e.movementX || 0;
+        const dy = e.movementY || 0;
+        // Drop the occasional single-frame huge browser spike right on lock acquisition.
+        if (justLocked && (Math.abs(dx) > 200 || Math.abs(dy) > 200)) {
+          justLocked = false;
+          return;
+        }
+        justLocked = false;
+        if (Math.abs(dx) <= 600 && Math.abs(dy) <= 600) {
+          lockDx += dx;
+          lockDy += dy;
+        }
+      }, { capture: true, passive: true });
+      const retryOnGesture = (e) => {
+        if (!wantLock) return;
+        const cv = getCanvas();
+        if (!cv || document.pointerLockElement === cv) return;
+        if (e.target === cv || e.type === "keydown") {
+          tryRequestLock();
+        }
+      };
+      window.addEventListener("pointerdown", retryOnGesture, { capture: true, passive: true });
+      window.addEventListener("mousedown", retryOnGesture, { capture: true, passive: true });
+      window.addEventListener("keydown", retryOnGesture, { capture: true, passive: true });
+    })();
+
+    // Web Audio API backend for Roblox Sound playback (OGG/MP3/WAV/FLAC decoded
+    // natively by the browser off the main thread, with 3D spatial gain/pan,
+    // looping/regions, pause/resume/seek, and SoundGroup mixing).
+    (() => {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      let ctx = null;
+      let masterGain = null;
+      let masterVol = 1.0;
+      let studioMain = 1.0;
+      let muted = false;
+
+      // Decoded AudioBuffer cache by content hash -> { buf, promise, duration, bytes }
+      const bufferCache = new Map();
+      let bufferCacheBytes = 0;
+      const maxAudioCacheBytes = () =>
+        (typeof window.__rswIsMobile === "function" && window.__rswIsMobile())
+          ? 24 * 1024 * 1024
+          : 128 * 1024 * 1024;
+      const evictAudioCache = (keepKey) => {
+        const limit = maxAudioCacheBytes();
+        while ((bufferCacheBytes > limit || bufferCache.size > 192) && bufferCache.size > 0) {
+          const firstKey = bufferCache.keys().next().value;
+          if (!firstKey || firstKey === keepKey) break;
+          const old = bufferCache.get(firstKey);
+          if (old && old.bytes) bufferCacheBytes = Math.max(0, bufferCacheBytes - old.bytes);
+          bufferCache.delete(firstKey);
+        }
+      };
+      // Active/paused voices by String(key)
+      const voices = new Map();
+      // Pre-configured spatial/group settings by String(key) -> { gain, pan }
+      const configs = new Map();
+      const finishedKeys = [];
+      const loopCounts = new Map();
+
+      const updateMaster = () => {
+        if (!masterGain || !ctx) return;
+        const g = muted ? 0.0 : Math.max(0.0, Math.min(4.0, masterVol * studioMain));
+        masterGain.gain.setValueAtTime(g, ctx.currentTime);
+      };
+
+      const ensureCtx = () => {
+        if (!AudioCtx) return null;
+        if (!ctx) {
+          try {
+            ctx = new AudioCtx();
+            masterGain = ctx.createGain();
+            masterGain.connect(ctx.destination);
+            updateMaster();
+          } catch {
+            return null;
+          }
+        }
+        if (ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+        }
+        return ctx;
+      };
+
+      const unlockOnGesture = () => {
+        if (ctx && ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+        }
+      };
+      window.addEventListener("pointerdown", unlockOnGesture, { capture: true, passive: true });
+      window.addEventListener("keydown", unlockOnGesture, { capture: true, passive: true });
+      window.addEventListener("touchstart", unlockOnGesture, { capture: true, passive: true });
+
+      const getBuffer = (c, bytesU8, hashStr) => {
+        const hit = bufferCache.get(hashStr);
+        if (hit && hit.buf) return Promise.resolve(hit.buf);
+        if (hit && hit.promise) return hit.promise;
+        // Slice to an independent ArrayBuffer because decodeAudioData detaches it.
+        const ab = bytesU8.buffer.slice(bytesU8.byteOffset, bytesU8.byteOffset + bytesU8.byteLength);
+        const entry = { buf: null, duration: hit ? hit.duration : -1, bytes: 0, promise: null };
+        entry.promise = c.decodeAudioData(ab).then(
+          (buf) => {
+            entry.promise = null;
+            const pcmBytes = (buf.length || 0) * (buf.numberOfChannels || 1) * 4;
+            entry.duration = buf.duration || 0;
+            const limit = maxAudioCacheBytes();
+            if (pcmBytes <= limit) {
+              entry.buf = buf;
+              entry.bytes = pcmBytes;
+              bufferCacheBytes += pcmBytes;
+              evictAudioCache(hashStr);
+            } else {
+              // Too large to pin in cache (e.g. long RPG BGM on mobile): keep duration only,
+              // let the active voice hold `buf` and GC it as soon as playback stops.
+              entry.buf = null;
+              entry.bytes = 0;
+            }
+            return buf;
+          },
+          () => {
+            bufferCache.delete(hashStr);
+            return null;
+          }
+        );
+        bufferCache.set(hashStr, entry);
+        return entry.promise;
+      };
+
+      const applyVoiceGainPan = (v) => {
+        if (!ctx) return;
+        const cfg = configs.get(v.key);
+        const sg = cfg ? cfg.gain : 1.0;
+        const pan = cfg ? cfg.pan : 0.0;
+        const total = Math.max(0.0, Math.min(4.0, v.volume * sg));
+        if (v.gainNode) v.gainNode.gain.setValueAtTime(total, ctx.currentTime);
+        if (v.panNode && typeof v.panNode.pan !== "undefined") {
+          const p = Number.isFinite(pan) ? Math.max(-1.0, Math.min(1.0, pan)) : 0.0;
+          v.panNode.pan.setValueAtTime(p, ctx.currentTime);
+        }
+      };
+
+      const stopNode = (v) => {
+        if (v.src) {
+          const s = v.src;
+          v.src = null;
+          s.onended = null;
+          try { s.stop(); } catch {}
+          try { s.disconnect(); } catch {}
+        }
+      };
+
+      const computePosition = (v) => {
+        if (!v) return 0;
+        const dur = v.buf ? v.buf.duration : 0;
+        if (!v.playing || !ctx || v.paused) return v.offset;
+        const elapsed = Math.max(0, (ctx.currentTime - v.startedAt) * v.speed);
+        let pos = v.offset + elapsed;
+        if (v.looped && dur > 0) {
+          const lStart = v.loopStart >= 0 ? Math.min(v.loopStart, dur) : (v.playStart >= 0 ? Math.min(v.playStart, dur) : 0);
+          const lEnd = v.loopEnd > lStart ? Math.min(v.loopEnd, dur) : (v.playEnd > lStart ? Math.min(v.playEnd, dur) : dur);
+          const span = Math.max(0.001, lEnd - lStart);
+          if (pos >= lEnd) {
+            const loops = Math.floor((pos - lStart) / span);
+            if (loops > v.reportedLoops) {
+              const delta = loops - v.reportedLoops;
+              v.reportedLoops = loops;
+              loopCounts.set(v.key, (loopCounts.get(v.key) || 0) + delta);
+            }
+            pos = lStart + ((pos - lStart) % span);
+          }
+        } else if (dur > 0) {
+          const end = v.playEnd > 0 ? Math.min(v.playEnd, dur) : dur;
+          if (pos > end) pos = end;
+        }
+        return pos;
+      };
+
+      const startSource = (v, offsetSec) => {
+        const c = ensureCtx();
+        if (!c || !v.buf) return;
+        stopNode(v);
+        const dur = v.buf.duration || 0;
+        const pStart = v.playStart >= 0 ? Math.min(v.playStart, dur) : 0;
+        const pEnd = v.playEnd > pStart ? Math.min(v.playEnd, dur) : dur;
+        let off = Math.max(pStart, offsetSec);
+        if (dur > 0 && off >= pEnd) off = pStart;
+
+        const src = c.createBufferSource();
+        src.buffer = v.buf;
+        src.playbackRate.value = Math.max(0.01, Math.min(20.0, v.speed || 1.0));
+        src.loop = !!v.looped;
+        if (v.looped) {
+          const lStart = v.loopStart >= 0 ? Math.min(v.loopStart, dur) : pStart;
+          const lEnd = v.loopEnd > lStart ? Math.min(v.loopEnd, dur) : pEnd;
+          if (lStart > 0 || lEnd < dur) {
+            src.loopStart = lStart;
+            src.loopEnd = lEnd;
+          }
+        }
+        if (!v.gainNode) {
+          v.gainNode = c.createGain();
+          if (typeof c.createStereoPanner === "function") {
+            v.panNode = c.createStereoPanner();
+            v.gainNode.connect(v.panNode);
+            v.panNode.connect(masterGain);
+          } else {
+            v.gainNode.connect(masterGain);
+          }
+        }
+        src.connect(v.gainNode);
+        applyVoiceGainPan(v);
+
+        const myGen = v.gen;
+        src.onended = () => {
+          if (v.src !== src || v.gen !== myGen) return;
+          v.src = null;
+          if (!v.paused && !v.looped) {
+            v.playing = false;
+            v.offset = pEnd;
+            voices.delete(v.key);
+            finishedKeys.push(v.key);
+          }
+        };
+
+        v.src = src;
+        v.offset = off;
+        v.startedAt = c.currentTime;
+        v.playing = true;
+        v.paused = false;
+        v.reportedLoops = 0;
+
+        try {
+          if (!v.looped && pEnd < dur) {
+            src.start(0, off, Math.max(0.001, pEnd - off));
+          } else {
+            src.start(0, off);
+          }
+        } catch {
+          v.playing = false;
+          v.src = null;
+        }
+      };
+
+      window.__rswAudio = {
+        setMaster(v) { masterVol = Math.max(0, Number(v) || 0); updateMaster(); },
+        setStudioMain(v) { studioMain = Math.max(0, Number(v) || 0); updateMaster(); },
+        setMuted(on) { muted = !!on; updateMaster(); },
+        durationForHash(hashStr) {
+          const hit = bufferCache.get(hashStr);
+          return hit && hit.duration > 0 ? hit.duration : -1;
+        },
+        configure(keyStr, gain, pan) {
+          configs.set(keyStr, { gain: Number.isFinite(gain) ? gain : 1.0, pan: Number.isFinite(pan) ? pan : 0.0 });
+          const v = voices.get(keyStr);
+          if (v) applyVoiceGainPan(v);
+        },
+        play(keyStr, bytesU8, hashStr, volume, speed, looped, startSec, playStart, playEnd, loopStart, loopEnd) {
+          const c = ensureCtx();
+          if (!c) return;
+          const prev = voices.get(keyStr);
+          const gen = prev ? prev.gen + 1 : 1;
+          if (prev) stopNode(prev);
+          const v = {
+            key: keyStr,
+            gen,
+            buf: null,
+            src: null,
+            gainNode: prev ? prev.gainNode : null,
+            panNode: prev ? prev.panNode : null,
+            volume: Math.max(0, Number(volume) || 0),
+            speed: Math.max(0.01, Number(speed) || 1.0),
+            looped: !!looped,
+            offset: Math.max(0, Number(startSec) || 0),
+            playStart: Number(playStart),
+            playEnd: Number(playEnd),
+            loopStart: Number(loopStart),
+            loopEnd: Number(loopEnd),
+            startedAt: c.currentTime,
+            playing: true,
+            paused: false,
+            reportedLoops: 0,
+          };
+          voices.set(keyStr, v);
+          getBuffer(c, bytesU8, hashStr).then((buf) => {
+            const cur = voices.get(keyStr);
+            if (!cur || cur.gen !== gen) return;
+            if (!buf) {
+              voices.delete(keyStr);
+              finishedKeys.push(keyStr);
+              return;
+            }
+            cur.buf = buf;
+            if (!cur.paused) {
+              startSource(cur, cur.offset);
+            }
+          });
+        },
+        seek(keyStr, t) {
+          const v = voices.get(keyStr);
+          if (!v) return false;
+          const target = Math.max(0, Number(t) || 0);
+          v.offset = target;
+          if (v.buf && v.playing && !v.paused) {
+            startSource(v, target);
+          }
+          return true;
+        },
+        pause(keyStr) {
+          const v = voices.get(keyStr);
+          if (!v || v.paused) return;
+          v.offset = computePosition(v);
+          v.paused = true;
+          v.playing = false;
+          stopNode(v);
+        },
+        resume(keyStr) {
+          const v = voices.get(keyStr);
+          if (!v || !v.paused) return;
+          v.paused = false;
+          v.playing = true;
+          if (v.buf) startSource(v, v.offset);
+        },
+        stop(keyStr) {
+          const v = voices.get(keyStr);
+          if (v) {
+            v.gen += 1;
+            v.playing = false;
+            stopNode(v);
+            if (v.gainNode) { try { v.gainNode.disconnect(); } catch {} }
+            if (v.panNode) { try { v.panNode.disconnect(); } catch {} }
+            voices.delete(keyStr);
+          }
+          configs.delete(keyStr);
+        },
+        stopAll() {
+          for (const keyStr of Array.from(voices.keys())) {
+            this.stop(keyStr);
+          }
+          configs.clear();
+          finishedKeys.length = 0;
+          loopCounts.clear();
+          if (typeof window.__rswIsMobile === "function" && window.__rswIsMobile()) {
+            bufferCache.clear();
+            bufferCacheBytes = 0;
+          }
+        },
+        setVolume(keyStr, vol) {
+          const v = voices.get(keyStr);
+          if (!v) return;
+          v.volume = Math.max(0, Number(vol) || 0);
+          applyVoiceGainPan(v);
+        },
+        setSpeed(keyStr, sp) {
+          const v = voices.get(keyStr);
+          if (!v) return;
+          const next = Math.max(0.01, Math.min(20.0, Number(sp) || 1.0));
+          if (v.playing && !v.paused && ctx) {
+            v.offset = computePosition(v);
+            v.startedAt = ctx.currentTime;
+          }
+          v.speed = next;
+          if (v.src) v.src.playbackRate.value = next;
+        },
+        setLooped(keyStr, l) {
+          const v = voices.get(keyStr);
+          if (!v) return;
+          v.looped = !!l;
+          if (v.src) v.src.loop = v.looped;
+        },
+        isPlaying(keyStr) {
+          const v = voices.get(keyStr);
+          return !!(v && v.playing && !v.paused);
+        },
+        position(keyStr) {
+          const v = voices.get(keyStr);
+          return v ? computePosition(v) : 0;
+        },
+        playingCount() {
+          let n = 0;
+          for (const v of voices.values()) {
+            if (v.playing && !v.paused) n++;
+          }
+          return n;
+        },
+        pollFinished() {
+          if (finishedKeys.length === 0) return [];
+          return finishedKeys.splice(0);
+        },
+        pollLooped() {
+          // Advance loop tracking for all active looped voices.
+          for (const v of voices.values()) {
+            if (v.playing && !v.paused && v.looped) computePosition(v);
+          }
+          if (loopCounts.size === 0) return [];
+          const out = [];
+          for (const [k, c] of loopCounts.entries()) out.push([k, c]);
+          loopCounts.clear();
+          return out;
+        },
+      };
+    })();
+
+    // Remote diagnostic relay for mobile Safari debugging (POST /__diag).
+    // Opt-in via `?diag=1` so normal sessions never suffer synchronous WebGL2
+    // `gl.getParameter()` / `gl.getProgramParameter(LINK_STATUS)` pipeline stalls
+    // on every buffer upload, texture allocation, and shader link.
+    if (location.search.includes("diag=1")) (() => {
+      let sent = 0;
+      const send = (tag, msg) => {
+        if (sent >= 200) return;
+        sent++;
+        try {
+          const text = `[${tag}] ${String(msg).slice(0, 1400)}`;
+          if (navigator.sendBeacon) navigator.sendBeacon("/__diag", text);
+          else fetch("/__diag", { method: "POST", body: text, keepalive: true }).catch(() => {});
+        } catch {}
+      };
+      // Track WASM linear memory growth & WebGL2 GPU texture/buffer MB live!
+      let wasmMem = null;
+      let lastWasmMB = 0;
+      const wasmMB = () => (wasmMem ? Math.round(wasmMem.buffer.byteLength / 1048576) : 0);
+      const noteMem = (why) => {
+        if (!wasmMem) return;
+        const mb = wasmMB();
+        if (Math.abs(mb - lastWasmMB) >= 16 || why) {
+          lastWasmMB = mb;
+          const cv = document.getElementById("rustudio_canvas");
+          send("mem", `wasm=${mb}MB glTex=${Math.round(glTexBytes/1048576)}MB glBuf=${Math.round(glBufBytes/1048576)}MB dpr=${window.devicePixelRatio} canvas=${cv ? cv.width+'x'+cv.height : '?'} ${why||''}`);
+        }
+      };
+      const origInstStream = WebAssembly.instantiateStreaming;
+      if (origInstStream) {
+        WebAssembly.instantiateStreaming = async function (...args) {
+          const res = await origInstStream.apply(this, args);
+          if (res?.instance?.exports?.memory) { wasmMem = res.instance.exports.memory; noteMem("initStream"); }
+          return res;
+        };
+      }
+      const origInst = WebAssembly.instantiate;
+      WebAssembly.instantiate = async function (...args) {
+        const res = await origInst.apply(this, args);
+        const inst = res?.instance || res;
+        if (inst?.exports?.memory) { wasmMem = inst.exports.memory; noteMem("init"); }
+        return res;
+      };
+      const origGrow = WebAssembly.Memory.prototype.grow;
+      WebAssembly.Memory.prototype.grow = function (delta) {
+        const r = origGrow.call(this, delta);
+        if (!wasmMem) wasmMem = this;
+        noteMem("");
+        return r;
+      };
+      let glTexBytes = 0, glBufBytes = 0;
+      const texSizes = new WeakMap(), bufSizes = new WeakMap();
+      const bppOf = (fmt) => {
+        if (fmt === 0x881A || fmt === 0x8814) return 8; // RGBA16F / RGBA32F(~16)
+        if (fmt === 0x8CAC || fmt === 0x81A6 || fmt === 0x88F0 || fmt === 0x8058 || fmt === 0x8C43 || fmt === 0x822F) return 4;
+        if (fmt === 0x822D || fmt === 0x822B) return 2;
+        if (fmt === 0x8229) return 1;
+        return 4;
+      };
+      if (typeof WebGL2RenderingContext !== "undefined") {
+        const p = WebGL2RenderingContext.prototype;
+        const trackTex = (gl, target, bytes, label) => {
+          const binding = target === gl.TEXTURE_3D ? gl.TEXTURE_BINDING_3D
+            : target === gl.TEXTURE_2D_ARRAY ? gl.TEXTURE_BINDING_2D_ARRAY
+            : target === gl.TEXTURE_CUBE_MAP ? gl.TEXTURE_BINDING_CUBE_MAP
+            : gl.TEXTURE_BINDING_2D;
+          const obj = gl.getParameter(binding);
+          if (!obj) return;
+          const prev = texSizes.get(obj) || 0;
+          glTexBytes += (bytes - prev);
+          texSizes.set(obj, bytes);
+          if (bytes >= 4 * 1048576) {
+            send("gl_big_tex", `wasm=${wasmMB()}MB ${label} ${(bytes/1048576).toFixed(1)}MB totalTex=${(glTexBytes/1048576).toFixed(1)}MB`);
+          }
+        };
+        const origTS2 = p.texStorage2D;
+        p.texStorage2D = function (target, levels, fmt, w, h) {
+          const m = levels > 1 ? 1.33 : 1;
+          const faces = target === this.TEXTURE_CUBE_MAP ? 6 : 1;
+          trackTex(this, target, Math.round(w * h * faces * bppOf(fmt) * m), `2D(${w}x${h}x${levels},0x${fmt.toString(16)})`);
+          return origTS2.apply(this, arguments);
+        };
+        const origTS3 = p.texStorage3D;
+        p.texStorage3D = function (target, levels, fmt, w, h, d) {
+          const m = levels > 1 ? 1.33 : 1;
+          trackTex(this, target, Math.round(w * h * d * bppOf(fmt) * m), `3D(${w}x${h}x${d}x${levels},0x${fmt.toString(16)})`);
+          return origTS3.apply(this, arguments);
+        };
+        const origDelTex = p.deleteTexture;
+        p.deleteTexture = function (obj) {
+          if (obj && texSizes.has(obj)) { glTexBytes -= texSizes.get(obj); texSizes.delete(obj); }
+          return origDelTex.call(this, obj);
+        };
+        const origBufData = p.bufferData;
+        p.bufferData = function (target, sizeOrData, usage) {
+          const bytes = typeof sizeOrData === "number" ? sizeOrData : (sizeOrData?.byteLength || 0);
+          const binding = target === this.ELEMENT_ARRAY_BUFFER ? this.ELEMENT_ARRAY_BUFFER_BINDING
+            : target === this.UNIFORM_BUFFER ? this.UNIFORM_BUFFER_BINDING
+            : this.ARRAY_BUFFER_BINDING;
+          const obj = this.getParameter(binding);
+          if (obj) {
+            const prev = bufSizes.get(obj) || 0;
+            glBufBytes += (bytes - prev);
+            bufSizes.set(obj, bytes);
+            if (bytes >= 4 * 1048576) {
+              send("gl_big_buf", `wasm=${wasmMB()}MB ${(bytes/1048576).toFixed(1)}MB totalBuf=${(glBufBytes/1048576).toFixed(1)}MB`);
+            }
+          }
+          return origBufData.apply(this, arguments);
+        };
+        const origDelBuf = p.deleteBuffer;
+        p.deleteBuffer = function (obj) {
+          if (obj && bufSizes.has(obj)) { glBufBytes -= bufSizes.get(obj); bufSizes.delete(obj); }
+          return origDelBuf.call(this, obj);
+        };
+      }
+      setInterval(() => noteMem("tick"), 2500);
+      window.addEventListener("resize", () => noteMem(`resize ${window.innerWidth}x${window.innerHeight}`));
+      window.addEventListener("orientationchange", () => noteMem("orientation"));
+      window.addEventListener("pagehide", () => noteMem("pagehide"));
+      const fmt = (args) => Array.from(args).map((a) => {
+        if (typeof a === "string") return a;
+        try { return JSON.stringify(a); } catch { return String(a); }
+      }).join(" ");
+      for (const lvl of ["error", "warn"]) {
+        const orig = console[lvl].bind(console);
+        console[lvl] = (...args) => {
+          send(lvl, fmt(args));
+          return orig(...args);
+        };
+      }
+      const origInfo = console.info.bind(console);
+      console.info = (...args) => {
+        const s = fmt(args);
+        if (s.includes("GPU:") || s.includes("weak-GPU") || s.includes("reduced") || s.includes("rustudio") || s.includes("wgpu") || s.includes("bundle") || s.includes("mobile_ctx") || s.includes("Opened ") || s.includes("Terrain:")) {
+          send("info", `wasm=${wasmMB()}MB ${s}`);
+        }
+        return origInfo(...args);
+      };
+      window.addEventListener("error", (e) => send("onerror", `${e.message} @ ${e.filename}:${e.lineno}`));
+      window.addEventListener("unhandledrejection", (e) => send("rejection", e.reason));
+      window.addEventListener("DOMContentLoaded", () => {
+        const cv = document.getElementById("rustudio_canvas");
+        if (cv) {
+          cv.addEventListener("webglcontextlost", (e) => send("webgl_lost", `canvas=${cv.width}x${cv.height}`), false);
+        }
+      });
+      // Probe WebGL2 capabilities & hook shader/program/FBO errors.
+      try {
+        const c = document.createElement("canvas");
+        const gl = c.getContext("webgl2");
+        if (gl) {
+          const ext = (n) => !!gl.getExtension(n);
+          const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+          send("gl_caps", JSON.stringify({
+            ua: navigator.userAgent.slice(0, 120),
+            dpr: window.devicePixelRatio,
+            vp: [window.innerWidth, window.innerHeight],
+            renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+            maxTex: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+            maxUnits: gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
+            maxCombUnits: gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS),
+            maxFragUbo: gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_BLOCKS),
+            maxVertUbo: gl.getParameter(gl.MAX_VERTEX_UNIFORM_BLOCKS),
+            cbf: ext("EXT_color_buffer_float"),
+            cbhf: ext("EXT_color_buffer_half_float"),
+            flin: ext("OES_texture_float_linear"),
+            hflin: ext("OES_texture_half_float_linear"),
+            secure: window.isSecureContext,
+            webgpu: !!navigator.gpu,
+          }));
+        } else {
+          send("gl_caps", "webgl2=null");
+        }
+      } catch (e) { send("gl_probe_err", e); }
+      if (typeof WebGL2RenderingContext !== "undefined") {
+        const p = WebGL2RenderingContext.prototype;
+        const origLink = p.linkProgram;
+        p.linkProgram = function (prog) {
+          origLink.call(this, prog);
+          if (!this.getProgramParameter(prog, this.LINK_STATUS)) {
+            const log = this.getProgramInfoLog(prog);
+            const shaders = this.getAttachedShaders(prog) || [];
+            const slogs = shaders.map((sh) => this.getShaderInfoLog(sh)).filter(Boolean).join(" | ");
+            send("gl_link_err", `${log} :: ${slogs}`);
+          }
+        };
+        const origCheck = p.checkFramebufferStatus;
+        p.checkFramebufferStatus = function (target) {
+          const st = origCheck.call(this, target);
+          if (st !== this.FRAMEBUFFER_COMPLETE) send("gl_fbo_incomplete", `0x${st.toString(16)}`);
+          return st;
+        };
+      }
+    })();
+
+    // Work around wgpu-hal 30.x GLES omitting TextureSampleType::Depth when
+    // resetting default texture filters: WebGL2 leaves DEPTH_COMPONENT32F with
+    // NEAREST_MIPMAP_LINEAR / LINEAR, which makes non-filterable depth textures
+    // incomplete and causes texelFetch(scene_depth, ...) to return 0.0 (breaking
+    // water occlusion/refraction, glass depth, SSAO, world GUI, and clouds).
+    if (typeof WebGL2RenderingContext !== "undefined") {
+      const proto = WebGL2RenderingContext.prototype;
+      const isDepthFmt = (fmt) =>
+        fmt === 0x8cac || fmt === 0x81a5 || fmt === 0x81a6 || fmt === 0x88f0 || fmt === 0x8cad;
+      const origTexStorage2D = proto.texStorage2D;
+      proto.texStorage2D = function (target, levels, internalformat, width, height) {
+        const res = origTexStorage2D.call(this, target, levels, internalformat, width, height);
+        if (isDepthFmt(internalformat)) {
+          this.texParameteri(target, this.TEXTURE_MIN_FILTER, this.NEAREST);
+          this.texParameteri(target, this.TEXTURE_MAG_FILTER, this.NEAREST);
+        }
+        return res;
+      };
+      const origTexImage2D = proto.texImage2D;
+      proto.texImage2D = function (...args) {
+        const res = origTexImage2D.apply(this, args);
+        if (args.length >= 3 && isDepthFmt(args[2])) {
+          this.texParameteri(args[0], this.TEXTURE_MIN_FILTER, this.NEAREST);
+          this.texParameteri(args[0], this.TEXTURE_MAG_FILTER, this.NEAREST);
+        }
+        return res;
+      };
+    }
+
+    // Cached WebGL2 renderer probe (shared by boot diagnostics, Xbox SraKmd
+    // detection, DPR capping, and Rust's backend selection without leaking
+    // multiple temporary WebGL2 contexts).
+    (() => {
+      let cached = null;
+      window.__rswWebGlRenderer = () => {
+        if (cached !== null) return cached;
+        cached = "none";
+        try {
+          const c = document.createElement("canvas");
+          const gl = c.getContext("webgl2");
+          if (gl) {
+            const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+            cached = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "webgl2";
+            const lose = gl.getExtension("WEBGL_lose_context");
+            if (lose) lose.loseContext();
+          }
+        } catch {}
+        return cached;
+      };
+      window.__rswIsXbox = () =>
+        /SraKmd/i.test(window.__rswWebGlRenderer()) || /Xbox/i.test(navigator.userAgent || "");
+      // Mobile SoC GPUs (e.g. Android tablets sending a Desktop `X11; Linux` UA).
+      // Exclude Windows / D3D11/D3D12 so Snapdragon X Windows laptops stay desktop.
+      window.__rswIsMobileGpu = () => {
+        const r = window.__rswWebGlRenderer();
+        if (!r || r === "none" || r === "webgl2") return false;
+        if (/Mali|PowerVR|Immortalis|Xclipse|Maleoon/i.test(r)) return true;
+        if (/Adreno/i.test(r) && !/Direct3D|D3D11|D3D12/i.test(r) && !/Windows/i.test(navigator.userAgent || "")) {
+          return true;
+        }
+        return false;
+      };
+    })();
+
+    // Opt-in remote debug logger (UI-activated & persisted in localStorage `rsw.debug`,
+    // or immediately activated/overridden via `?debug=1` / `?debug=<tag>`):
+    // Lightweight, zero-GPU-stall log relay to `POST ./__debug_log` plus a
+    // one-click Copy Logs pill (works on both hosted VPS and static GitHub Pages).
+    (() => {
+      const STORAGE_KEY = "rsw.debug";
+      const MAX_LINES = 500;
+      const MAX_REMOTE_LINES = 1500;
+      const rand = Math.floor(Math.random() * 0x10000).toString(16).padStart(4, "0");
+
+      const sanitizeTag = (raw) =>
+        String(raw ?? "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 20);
+
+      const computeSid = (t) => (t ? `${t}-${rand}` : rand);
+
+      const loadStored = () => {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return { enabled: false, tag: "" };
+          const parsed = JSON.parse(raw);
+          return {
+            enabled: Boolean(parsed && parsed.enabled),
+            tag: sanitizeTag(parsed && parsed.tag),
+          };
+        } catch {
+          return { enabled: false, tag: "" };
+        }
+      };
+
+      const saveStored = (en, t) => {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ enabled: Boolean(en), tag: sanitizeTag(t) }));
+        } catch {}
+      };
+
+      const stored = loadStored();
+      let enabled = stored.enabled;
+      let tag = stored.tag;
+
+      // URL `?debug=1` / `?debug=<tag>` acts as an immediate activation/override.
+      const params = new URLSearchParams(location.search);
+      if (params.has("debug")) {
+        const rawParam = (params.get("debug") || "").trim();
+        const lowerParam = rawParam.toLowerCase();
+        if (lowerParam === "0" || lowerParam === "false" || lowerParam === "off") {
+          enabled = false;
+        } else {
+          enabled = true;
+          const urlTag = sanitizeTag(rawParam);
+          if (urlTag && urlTag !== "1" && urlTag.toLowerCase() !== "true" && urlTag.toLowerCase() !== "on") {
+            tag = urlTag;
+          }
+        }
+      }
+
+      let sid = computeSid(tag);
+      window.__rswDebug = enabled;
+
+      const ring = [];
+      let pending = [];
+      let totalSent = 0;
+      let flushTimer = 0;
+      let remoteOk = true;
+      let hooksInstalled = false;
+      let webgpuWrapped = false;
+      let pillWired = false;
+      let bootedSid = null;
+      const rawFetch = window.fetch ? window.fetch.bind(window) : null;
+      const origConsole = {};
+      const wrappedConsole = {};
+      let prevFetchBeforeWrap = null;
+      let wrappedFetch = null;
+      const cleanupListeners = [];
+
+      const scrub = (s) =>
+        String(s ?? "")
+          .replace(/\.ROBLOSECURITY=[^\s;"']+/gi, ".ROBLOSECURITY=[REDACTED]")
+          .replace(/_\|WARNING:-DO-NOT-SHARE-THIS[^\s"'&;]+/g, "[REDACTED_ROBLOSECURITY]")
+          .replace(/(authorization\s*:\s*bearer\s+)[^\s;"',]+/gi, "$1[REDACTED]")
+          .replace(/(authorization\s*:\s*)[^\r\n]+/gi, "$1[REDACTED]")
+          .replace(/((?:set-)?cookie\s*:\s*)[^\r\n]+/gi, "$1[REDACTED]")
+          .replace(/(x-csrf-token\s*:\s*)[^\s;"',]+/gi, "$1[REDACTED]");
+
+      const fmtArg = (a) => {
+        if (a instanceof Error) return `${a.name}: ${a.message}${a.stack ? "\n" + a.stack : ""}`;
+        if (typeof a === "object" && a !== null) {
+          try { return JSON.stringify(a); } catch { return String(a); }
+        }
+        return String(a);
+      };
+
+      const sendBatch = (batch, useBeacon) => {
+        if (!batch || !remoteOk) return false;
+        try {
+          if (useBeacon && navigator.sendBeacon && navigator.sendBeacon("./__debug_log", batch)) {
+            return true;
+          }
+          if (rawFetch) {
+            rawFetch("./__debug_log", { method: "POST", body: batch, keepalive: true })
+              .then((r) => { if (r.status === 404 || r.status === 405) remoteOk = false; })
+              .catch(() => {});
+            return true;
+          }
+        } catch {}
+        return false;
+      };
+
+      const flush = (useBeacon) => {
+        if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; }
+        if (!pending.length || !remoteOk) { pending = []; return false; }
+        const batch = pending.join("\n");
+        pending = [];
+        return sendBatch(batch, useBeacon);
+      };
+
+      const record = (level, msg, urgent) => {
+        if (!enabled) return;
+        const clean = scrub(msg).replace(/\s+/g, " ").trim().slice(0, 1400);
+        if (!clean) return;
+        const line = `[${sid}] [${level}] ${clean}`;
+        ring.push(`${new Date().toISOString()} ${line}`);
+        if (ring.length > MAX_LINES) ring.shift();
+        if (totalSent < MAX_REMOTE_LINES && remoteOk) {
+          totalSent++;
+          pending.push(line);
+          if (urgent || pending.length >= 12) {
+            flush(Boolean(urgent));
+          } else if (!flushTimer) {
+            flushTimer = setTimeout(() => flush(false), 1500);
+          }
+        }
+      };
+
+      const logBoot = () => {
+        if (!enabled) return;
+        if (bootedSid === sid) return;
+        bootedSid = sid;
+        const wasmLink = document.querySelector('link[rel="preload"][as="fetch"]');
+        const buildName = wasmLink ? (wasmLink.getAttribute("href") || "").split("/").pop() : "unknown";
+        const glInfo = typeof window.__rswWebGlRenderer === "function" ? window.__rswWebGlRenderer() : "none";
+        const isXbox = typeof window.__rswIsXbox === "function" && window.__rswIsXbox();
+        const isMobGpu = typeof window.__rswIsMobileGpu === "function" && window.__rswIsMobileGpu();
+        record(
+          "boot",
+          `platform=web build=${buildName} gpu=${!!navigator.gpu} webgl2=${glInfo} xbox=${isXbox} mobgpu=${isMobGpu} sid=${sid} dpr=${window.devicePixelRatio} vp=${innerWidth}x${innerHeight} scr=${screen.width}x${screen.height} ua=${navigator.userAgent}`,
+          true
+        );
+      };
+
+      const addListener = (target, evName, fn, opts) => {
+        target.addEventListener(evName, fn, opts);
+        cleanupListeners.push(() => {
+          try { target.removeEventListener(evName, fn, opts); } catch {}
+        });
+      };
+
+      let memWrapped = false;
+      let wasmMem = null;
+      let gpuBufBytes = 0, gpuBufCount = 0, gpuTexBytes = 0, gpuTexCount = 0;
+      let lastMemSnap = { wasm: -1, buf: -1, tex: -1 };
+      let memTimer = 0;
+      let fpsRafId = 0;
+
+      const estimateTexBytes = (d) => {
+        if (!d || !d.size) return 0;
+        const s = d.size;
+        const w = Array.isArray(s) ? (s[0] || 1) : (s.width || 1);
+        const h = Array.isArray(s) ? (s[1] || 1) : (s.height || 1);
+        const depth = Array.isArray(s) ? (s[2] || 1) : (s.depthOrArrayLayers || 1);
+        const fmt = String(d.format || "");
+        let bpp = 4;
+        if (fmt.includes("rgba32")) bpp = 16;
+        else if (fmt.includes("rgba16") || fmt.includes("rg32")) bpp = 8;
+        else if (fmt.includes("r8")) bpp = 1;
+        else if (fmt.includes("rg8") || fmt.includes("r16")) bpp = 2;
+        const samples = Math.max(1, d.sampleCount || 1);
+        const mips = (d.mipLevelCount || 1) > 1 ? 1.33 : 1;
+        return Math.round(w * h * depth * bpp * samples * mips);
+      };
+
+      const logMem = (why, force) => {
+        if (!enabled) return;
+        const wasm = wasmMem ? Math.round(wasmMem.buffer.byteLength / 1048576) : -1;
+        const buf = Math.round(gpuBufBytes / 1048576);
+        const tex = Math.round(gpuTexBytes / 1048576);
+        const changed =
+          Math.abs(wasm - lastMemSnap.wasm) >= 16 ||
+          Math.abs(buf - lastMemSnap.buf) >= 16 ||
+          Math.abs(tex - lastMemSnap.tex) >= 16;
+        const anyDelta = wasm !== lastMemSnap.wasm || buf !== lastMemSnap.buf || tex !== lastMemSnap.tex;
+        if (!force && !changed) return;
+        if (force && !anyDelta && why === "tick") return;
+        lastMemSnap = { wasm, buf, tex };
+        record("mem", `wasm=${wasm >= 0 ? wasm + "MB" : "?"} gpuBuf=${buf}MB(${gpuBufCount}) gpuTex=${tex}MB(${gpuTexCount}) ${why || ""}`.trim(), false);
+      };
+
+      const installMemHooksOnce = () => {
+        if (memWrapped) return;
+        memWrapped = true;
+        try {
+          const origInstStream = WebAssembly.instantiateStreaming;
+          if (origInstStream) {
+            WebAssembly.instantiateStreaming = async function (...args) {
+              const res = await origInstStream.apply(this, args);
+              if (res && res.instance && res.instance.exports && res.instance.exports.memory) {
+                wasmMem = res.instance.exports.memory;
+                logMem("init", true);
+              }
+              return res;
+            };
+          }
+          const origInst = WebAssembly.instantiate;
+          if (origInst) {
+            WebAssembly.instantiate = async function (...args) {
+              const res = await origInst.apply(this, args);
+              const inst = (res && res.instance) || res;
+              if (inst && inst.exports && inst.exports.memory) {
+                wasmMem = inst.exports.memory;
+                logMem("init", true);
+              }
+              return res;
+            };
+          }
+          const origGrow = WebAssembly.Memory && WebAssembly.Memory.prototype.grow;
+          if (origGrow) {
+            WebAssembly.Memory.prototype.grow = function (delta) {
+              const r = origGrow.call(this, delta);
+              if (!wasmMem) wasmMem = this;
+              logMem("grow", false);
+              return r;
+            };
+          }
+        } catch {}
+      };
+      installMemHooksOnce();
+
+      const installWebGpuHooksOnce = () => {
+        if (webgpuWrapped) return;
+        webgpuWrapped = true;
+        // Capture WebGPU validation/OOM/internal errors and live buffer/texture
+        // byte totals with zero per-frame error-scope or Promise overhead.
+        try {
+          let gpuErrCount = 0;
+          const seenGpuErr = new Set();
+          const logGpuErr = (gTag, err) => {
+            if (!enabled || !err) return;
+            const kind = (err.constructor && err.constructor.name) || "GPUError";
+            const msg = err.message || String(err);
+            const key = `${gTag}|${kind}|${msg}`;
+            if (seenGpuErr.has(key) || ++gpuErrCount > 40) return;
+            seenGpuErr.add(key);
+            record("webgpu", `${gTag} -> ${kind}: ${msg}`, true);
+          };
+
+          if (window.GPU && GPU.prototype && GPU.prototype.requestAdapter) {
+            const origRequestAdapter = GPU.prototype.requestAdapter;
+            GPU.prototype.requestAdapter = async function (...args) {
+              const opts = args[0] && typeof args[0] === "object"
+                ? `pref=${args[0].powerPreference || "default"} fallback=${!!args[0].forceFallbackAdapter}`
+                : "default";
+              const slowTimer = enabled
+                ? setTimeout(() => {
+                    if (enabled) record("webgpu", `requestAdapter(${opts}) -> still pending after 10s`, true);
+                  }, 10000)
+                : 0;
+              try {
+                const adapter = await origRequestAdapter.apply(this, args);
+                if (slowTimer) clearTimeout(slowTimer);
+                if (enabled) {
+                  if (!adapter) {
+                    record("webgpu", `requestAdapter(${opts}) -> null`, true);
+                  } else {
+                    let infoStr = "";
+                    try {
+                      const info = adapter.info;
+                      if (info) {
+                        const parts = [info.vendor, info.architecture, info.device, info.description].filter(Boolean);
+                        infoStr = parts.join(" / ");
+                      }
+                    } catch {}
+                    const fb = Boolean(adapter.isFallbackAdapter);
+                    record(
+                      "webgpu",
+                      `requestAdapter(${opts}) -> ok${infoStr ? ` (${infoStr})` : ""}${fb ? " [fallback]" : ""}`,
+                      fb
+                    );
+                  }
+                }
+                return adapter;
+              } catch (err) {
+                if (slowTimer) clearTimeout(slowTimer);
+                logGpuErr(`requestAdapter(${opts})`, err);
+                throw err;
+              }
+            };
+          }
+
+          if (window.GPUAdapter && GPUAdapter.prototype && GPUAdapter.prototype.requestDevice) {
+            const origRequestDevice = GPUAdapter.prototype.requestDevice;
+            GPUAdapter.prototype.requestDevice = async function (...args) {
+              const slowTimer = enabled
+                ? setTimeout(() => {
+                    if (enabled) record("webgpu", "requestDevice -> still pending after 10s", true);
+                  }, 10000)
+                : 0;
+              let dev;
+              try {
+                dev = await origRequestDevice.apply(this, args);
+                if (slowTimer) clearTimeout(slowTimer);
+              } catch (err) {
+                if (slowTimer) clearTimeout(slowTimer);
+                logGpuErr("requestDevice", err);
+                throw err;
+              }
+              try {
+                dev.addEventListener("uncapturederror", (ev) => logGpuErr("uncaptured", ev && ev.error));
+                if (dev.lost && dev.lost.then) {
+                  dev.lost.then((info) => {
+                    if (enabled && info && info.reason !== "destroyed") {
+                      record("webgpu", `device.lost (${info.reason}): ${info.message || ""}`, true);
+                    }
+                  });
+                }
+              } catch {}
+              return dev;
+            };
+
+            // Only push error scopes on rare shader/pipeline compilation;
+            // per-frame writeBuffer/submit/createBindGroup errors surface via
+            // `uncapturederror` without allocating thousands of Promises/sec.
+            const wrapDev = (name, labelFn) => {
+              const orig = GPUDevice.prototype[name];
+              if (!orig) return;
+              GPUDevice.prototype[name] = function (desc) {
+                if (!enabled) return orig.call(this, desc);
+                this.pushErrorScope("validation");
+                const res = orig.call(this, desc);
+                this.popErrorScope()
+                  .then((err) => {
+                    if (err) logGpuErr(`${name}(${labelFn(desc)})`, err);
+                  })
+                  .catch(() => {});
+                return res;
+              };
+            };
+            wrapDev("createShaderModule", (d) => (d && d.label) || "?");
+            wrapDev("createRenderPipeline", (d) =>
+              `${(d && d.label) || "?"} vs=${d && d.vertex && d.vertex.entryPoint} fs=${d && d.fragment && d.fragment.entryPoint}`
+            );
+            wrapDev("createComputePipeline", (d) => (d && d.label) || "?");
+
+            const bufSizes = new WeakMap();
+            const texSizes = new WeakMap();
+            const origCreateBuf = GPUDevice.prototype.createBuffer;
+            if (origCreateBuf) {
+              GPUDevice.prototype.createBuffer = function (desc) {
+                const res = origCreateBuf.call(this, desc);
+                const sz = (desc && Number(desc.size)) || 0;
+                if (res && sz > 0) {
+                  bufSizes.set(res, sz);
+                  gpuBufBytes += sz;
+                  gpuBufCount += 1;
+                  if (enabled) logMem("buf", false);
+                }
+                return res;
+              };
+            }
+            const origDestroyBuf = window.GPUBuffer && GPUBuffer.prototype.destroy;
+            if (origDestroyBuf) {
+              GPUBuffer.prototype.destroy = function () {
+                const sz = bufSizes.get(this);
+                if (sz) {
+                  bufSizes.delete(this);
+                  gpuBufBytes = Math.max(0, gpuBufBytes - sz);
+                  gpuBufCount = Math.max(0, gpuBufCount - 1);
+                }
+                return origDestroyBuf.call(this);
+              };
+            }
+            const origCreateTex = GPUDevice.prototype.createTexture;
+            if (origCreateTex) {
+              GPUDevice.prototype.createTexture = function (desc) {
+                const res = origCreateTex.call(this, desc);
+                const sz = estimateTexBytes(desc);
+                if (res && sz > 0) {
+                  texSizes.set(res, sz);
+                  gpuTexBytes += sz;
+                  gpuTexCount += 1;
+                  if (enabled) logMem("tex", false);
+                }
+                return res;
+              };
+            }
+            const origDestroyTex = window.GPUTexture && GPUTexture.prototype.destroy;
+            if (origDestroyTex) {
+              GPUTexture.prototype.destroy = function () {
+                const sz = texSizes.get(this);
+                if (sz) {
+                  texSizes.delete(this);
+                  gpuTexBytes = Math.max(0, gpuTexBytes - sz);
+                  gpuTexCount = Math.max(0, gpuTexCount - 1);
+                }
+                return origDestroyTex.call(this);
+              };
+            }
+          }
+        } catch {}
+      };
+
+      const installHooks = () => {
+        if (hooksInstalled) return;
+        hooksInstalled = true;
+
+        for (const lv of ["error", "warn", "info", "log"]) {
+          const orig = console[lv];
+          if (typeof orig !== "function") continue;
+          origConsole[lv] = orig;
+          const boundOrig = orig.bind(console);
+          const wrapped = (...args) => {
+            if (enabled) {
+              try {
+                const text = args.map(fmtArg).join(" ");
+                const urgent =
+                  lv === "error" ||
+                  /panicked|BorrowMut|unreachable|Module terminated|viewport_init|Opening place|New place from|Opened "|webglcontextlost/i.test(text);
+                record(lv, text, urgent);
+              } catch {}
+            }
+            return boundOrig(...args);
+          };
+          wrappedConsole[lv] = wrapped;
+          console[lv] = wrapped;
+        }
+
+        addListener(window, "error", (e) => {
+          record("onerror", `${e.message || "Error"} at ${e.filename || ""}:${e.lineno || 0}:${e.colno || 0}`, true);
+        });
+        addListener(window, "unhandledrejection", (e) => {
+          record("unhandledrejection", fmtArg(e.reason), true);
+        });
+        const attachCanvasWebglListeners = () => {
+          const cv = document.getElementById("rustudio_canvas");
+          if (!cv || cv.__rswWebglLogged) return;
+          cv.__rswWebglLogged = true;
+          addListener(cv, "webglcontextlost", () => {
+            record("webgl", `webglcontextlost canvas=${cv.width}x${cv.height}`, true);
+          });
+          addListener(cv, "webglcontextrestored", () => {
+            record("webgl", `webglcontextrestored canvas=${cv.width}x${cv.height}`, true);
+          });
+        };
+        attachCanvasWebglListeners();
+        if (document.readyState === "loading") {
+          addListener(document, "DOMContentLoaded", attachCanvasWebglListeners);
+        }
+
+        // Log non-move pointer/touch transitions and viewport resizes when debug
+        // logging is active so iOS Safari tap/cancel/focus/hit-test issues show up clearly.
+        try {
+          const elTag = (el) => {
+            if (!el) return "none";
+            return el.id ? `${el.tagName}#${el.id}` : el.tagName;
+          };
+          let lastEvtMs = performance.now();
+          const logPtr = (type, x, y, extra) => {
+            if (!enabled) return;
+            const now = performance.now();
+            const dt = Math.round(now - lastEvtMs);
+            lastEvtMs = now;
+            let hit = "none";
+            try { hit = elTag(document.elementFromPoint(x, y)); } catch {}
+            const act = elTag(document.activeElement);
+            record("ptr", `${type} dt=${dt}ms (${Math.round(x)},${Math.round(y)}) hit=${hit} act=${act} ${extra} vp=${innerWidth}x${innerHeight}`, type.includes("cancel"));
+          };
+          for (const evName of ["pointerdown", "pointerup", "pointercancel"]) {
+            addListener(window, evName, (e) => {
+              logPtr(evName, e.clientX, e.clientY, `pt=${e.pointerType} id=${e.pointerId} btn=${e.button} tgt=${elTag(e.target)}`);
+            }, { capture: true, passive: true });
+          }
+          for (const evName of ["touchstart", "touchend", "touchcancel"]) {
+            addListener(window, evName, (e) => {
+              const t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]);
+              if (t) {
+                logPtr(evName, t.clientX, t.clientY, `n=${e.touches ? e.touches.length : 0} id=${t.identifier} tgt=${elTag(e.target)}`);
+              }
+            }, { capture: true, passive: true });
+          }
+          const logVp = (evName) => {
+            const vv = window.visualViewport;
+            const vvs = vv ? `vv=${Math.round(vv.width)}x${Math.round(vv.height)}@${Math.round(vv.offsetLeft)},${Math.round(vv.offsetTop)}` : "vv=none";
+            record("vp", `${evName} inner=${innerWidth}x${innerHeight} ${vvs}`, false);
+          };
+          addListener(window, "resize", () => logVp("resize"), { passive: true });
+          addListener(window, "orientationchange", () => logVp("orientationchange"), { passive: true });
+        } catch {}
+
+        installWebGpuHooksOnce();
+        if (!memTimer) {
+          memTimer = setInterval(() => logMem("tick", true), 10000);
+        }
+        logMem("on", true);
+
+        if (!fpsRafId && typeof requestAnimationFrame === "function") {
+          let prevTs = 0;
+          let winStart = 0;
+          let lastEmit = 0;
+          let emitCount = 0;
+          let frames = 0;
+          let sumMs = 0;
+          let maxMs = 0;
+          let jank = 0;
+          const resetFps = () => {
+            prevTs = 0;
+            winStart = 0;
+            frames = 0;
+            sumMs = 0;
+            maxMs = 0;
+            jank = 0;
+          };
+          addListener(document, "visibilitychange", () => {
+            if (document.visibilityState !== "visible") resetFps();
+          });
+          const tickFps = (ts) => {
+            if (!enabled) {
+              fpsRafId = 0;
+              return;
+            }
+            if (document.visibilityState === "visible") {
+              if (!winStart) {
+                winStart = ts;
+                prevTs = ts;
+              } else {
+                const dt = ts - prevTs;
+                prevTs = ts;
+                if (dt > 0 && dt < 5000) {
+                  frames += 1;
+                  sumMs += dt;
+                  if (dt > maxMs) maxMs = dt;
+                  if (dt > 50) jank += 1;
+                }
+                const elapsed = ts - winStart;
+                if (elapsed >= 5000 && frames > 0) {
+                  const shouldEmit =
+                    emitCount < 2 || maxMs >= 100 || !lastEmit || ts - lastEmit >= 10000;
+                  if (shouldEmit) {
+                    const fps = Math.round((frames * 1000) / elapsed);
+                    const avg = Math.round(sumMs / frames);
+                    const mx = Math.round(maxMs);
+                    const cv = document.getElementById("rustudio_canvas");
+                    const cvDim = cv ? `${cv.width}x${cv.height}` : "?";
+                    const dpr = Number(window.devicePixelRatio || 1).toFixed(2);
+                    record("perf", `fps=${fps} avg=${avg}ms max=${mx}ms jank=${jank} canvas=${cvDim} dpr=${dpr}`, false);
+                    lastEmit = ts;
+                    emitCount += 1;
+                  }
+                  winStart = ts;
+                  frames = 0;
+                  sumMs = 0;
+                  maxMs = 0;
+                  jank = 0;
+                }
+              }
+            }
+            fpsRafId = requestAnimationFrame(tickFps);
+          };
+          fpsRafId = requestAnimationFrame(tickFps);
+        }
+
+        if (rawFetch) {
+          prevFetchBeforeWrap = window.fetch;
+          const prevBound = prevFetchBeforeWrap.bind(window);
+          wrappedFetch = async function (input, init) {
+            const rawUrl = typeof input === "string" ? input : (input && input.url) || "";
+            const isSelf = rawUrl.includes("__debug_log") || rawUrl.includes("__diag");
+            try {
+              const resp = await prevBound(input, init);
+              if (enabled && !isSelf && resp.status >= 400) {
+                const safePath = rawUrl.split("?")[0].slice(0, 200);
+                record("http", `${resp.status} ${safePath}`, resp.status >= 500);
+              }
+              return resp;
+            } catch (err) {
+              if (enabled && !isSelf) {
+                const safePath = rawUrl.split("?")[0].slice(0, 200);
+                record("fetch_err", `${safePath} -> ${fmtArg(err)}`, true);
+              }
+              throw err;
+            }
+          };
+          window.fetch = wrappedFetch;
+        }
+
+        addListener(window, "pagehide", () => flush(true));
+        addListener(document, "visibilitychange", () => {
+          if (document.visibilityState === "hidden") flush(true);
+        });
+      };
+
+      const uninstallHooks = () => {
+        if (!hooksInstalled) return;
+        hooksInstalled = false;
+        for (const lv of ["error", "warn", "info", "log"]) {
+          if (origConsole[lv] && console[lv] === wrappedConsole[lv]) {
+            console[lv] = origConsole[lv];
+          }
+        }
+        while (cleanupListeners.length) {
+          const fn = cleanupListeners.pop();
+          if (fn) fn();
+        }
+        if (wrappedFetch && window.fetch === wrappedFetch && prevFetchBeforeWrap) {
+          window.fetch = prevFetchBeforeWrap;
+        }
+        wrappedFetch = null;
+        prevFetchBeforeWrap = null;
+        if (memTimer) {
+          clearInterval(memTimer);
+          memTimer = 0;
+        }
+        if (fpsRafId) {
+          cancelAnimationFrame(fpsRafId);
+          fpsRafId = 0;
+        }
+      };
+
+      const syncPill = () => {
+        const pill = document.getElementById("rsw_debug_pill");
+        const idEl = document.getElementById("rsw_debug_id");
+        const copyBtn = document.getElementById("rsw_debug_copy");
+        const closeBtn = document.getElementById("rsw_debug_close");
+        if (!pill) return;
+        if (idEl) idEl.textContent = sid;
+        pill.style.display = enabled ? "flex" : "none";
+        if (!pillWired) {
+          pillWired = true;
+          if (copyBtn) {
+            copyBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              copyLogsImpl();
+              copyBtn.textContent = "Copied!";
+              setTimeout(() => { copyBtn.textContent = "Copy logs"; }, 1400);
+            });
+          }
+          if (closeBtn) {
+            closeBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              pill.style.display = "none";
+            });
+          }
+        }
+      };
+
+      const copyLogsImpl = () => {
+        const txt = scrub(ring.length ? ring.join("\n") : `[${sid}] [boot] (no debug log entries recorded yet)`);
+        try {
+          if (window.__rswCopyText) {
+            window.__rswCopyText(txt);
+            return true;
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).catch(() => {});
+            return true;
+          }
+        } catch {}
+        return false;
+      };
+
+      const activateNow = () => {
+        enabled = true;
+        window.__rswDebug = true;
+        remoteOk = true;
+        installHooks();
+        if (document.readyState === "loading") {
+          window.addEventListener("DOMContentLoaded", () => {
+            logBoot();
+            syncPill();
+          }, { once: true });
+        } else {
+          logBoot();
+          syncPill();
+        }
+      };
+
+      const deactivateNow = () => {
+        enabled = false;
+        window.__rswDebug = false;
+        if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; }
+        pending = [];
+        uninstallHooks();
+        syncPill();
+      };
+
+      window.__rswGetDebugLogs = () => scrub(ring.join("\n"));
+
+      window.__rswDebugApi = {
+        isEnabled: () => enabled,
+        getTag: () => tag,
+        getSid: () => sid,
+        setConfig: (nextEnabled, nextTag) => {
+          const wantEnabled = Boolean(nextEnabled);
+          if (nextTag !== undefined && nextTag !== null) {
+            tag = sanitizeTag(nextTag);
+          }
+          const nextSid = computeSid(tag);
+          const sidChanged = nextSid !== sid;
+          sid = nextSid;
+          saveStored(wantEnabled, tag);
+          if (wantEnabled) {
+            if (!enabled) {
+              totalSent = 0;
+              activateNow();
+            } else {
+              if (sidChanged) {
+                bootedSid = null;
+                logBoot();
+              }
+              syncPill();
+            }
+          } else {
+            deactivateNow();
+          }
+          return { enabled, tag, sid };
+        },
+        copyLogs: () => copyLogsImpl(),
+        flushNow: () => {
+          if (!enabled) return false;
+          remoteOk = true;
+          if (pending.length) {
+            return flush(false);
+          }
+          const tail = ring.slice(-40).map((l) => scrub(l).slice(0, 1400));
+          const header = `[${sid}] [snapshot] manual flush (${ring.length} lines in buffer)`;
+          return sendBatch([header, ...tail].join("\n"), false);
+        },
+        getPreview: (maxLines) => {
+          const limit = typeof maxLines === "number" && maxLines > 0 ? Math.min(maxLines, MAX_LINES) : 80;
+          return scrub(ring.slice(-limit).join("\n"));
+        },
+      };
+
+      if (enabled) {
+        activateNow();
+      }
+    })();
+
+    // Live download progress bar (eg. "12.4 MB / 48.2 MB") for engine WASM,
+    // Studio boot/background packs, and direct setup.rbxcdn.com CDN zips.
+    (() => {
+      const origFetch = window.fetch ? window.fetch.bind(window) : null;
+      if (!origFetch || typeof ReadableStream === "undefined") return;
+
+      const bootItems = new Map();
+      const bgItems = new Map();
+      let bgHideTimer = 0;
+      let nextId = 1;
+
+      const fmtMB = (bytes) => {
+        const mb = bytes / (1024 * 1024);
+        if (mb >= 10) return `${mb.toFixed(1)} MB`;
+        if (mb >= 0.1) return `${mb.toFixed(1)} MB`;
+        return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+      };
+
+      const classify = (url) => {
+        if (!url) return null;
+        if (/rustudio-web-[a-f0-9]+_bg\.wasm(?:$|\?)/i.test(url)) {
+          return { phase: "boot", label: "Downloading WebAssembly engine…" };
+        }
+        if (/studio-boot\.pack\.gz(?:$|\?)/i.test(url)) {
+          return { phase: "boot", label: "Downloading Studio assets…" };
+        }
+        if (/(studio-extra|studio-coreui)\.pack\.gz(?:$|\?)/i.test(url) || /DataModelPatch\.rbxm(?:$|\?)/i.test(url)) {
+          return { phase: "bg", label: "Downloading Studio assets" };
+        }
+        if (/setup\.rbxcdn\.com\/.*\.zip(?:$|\?)/i.test(url)) {
+          const overlay = document.getElementById("loading_overlay");
+          return {
+            phase: overlay ? "boot" : "bg",
+            label: overlay ? "Downloading Studio assets…" : "Downloading Studio assets",
+          };
+        }
+        return null;
+      };
+
+      const render = () => {
+        const overlay = document.getElementById("loading_overlay");
+        if (overlay && bootItems.size > 0) {
+          let loaded = 0;
+          let total = 0;
+          let anyUnknown = false;
+          let label = "";
+          for (const it of bootItems.values()) {
+            loaded += it.loaded;
+            if (it.total > 0) {
+              total += Math.max(it.total, it.loaded);
+            } else {
+              anyUnknown = true;
+              total += it.loaded;
+            }
+            if (!it.done && it.label) label = it.label;
+          }
+          const wrap = document.getElementById("loading_progress_wrap");
+          const bar = document.getElementById("loading_bar");
+          const meta = document.getElementById("loading_bytes");
+          const sub = overlay.querySelector(".subtitle");
+          if (wrap) wrap.style.display = "flex";
+          if (bar) {
+            const pct = total > 0 && !anyUnknown
+              ? Math.min(100, Math.round((loaded / total) * 100))
+              : Math.min(95, Math.round((loaded / Math.max(loaded + 2 * 1024 * 1024, 1)) * 100));
+            bar.style.width = `${pct}%`;
+          }
+          if (meta) {
+            meta.textContent = !anyUnknown && total > 0
+              ? `${fmtMB(loaded)} / ${fmtMB(total)} (${Math.min(100, Math.round((loaded / total) * 100))}%)`
+              : `${fmtMB(loaded)} downloaded`;
+          }
+          if (sub && label) {
+            sub.textContent = label;
+          }
+        }
+
+        const pill = document.getElementById("rsw_bg_progress");
+        if (!pill) return;
+        if (overlay || bgItems.size === 0) {
+          pill.style.display = "none";
+          return;
+        }
+        let loaded = 0;
+        let total = 0;
+        let anyActive = false;
+        let anyUnknown = false;
+        for (const it of bgItems.values()) {
+          loaded += it.loaded;
+          if (it.total > 0) {
+            total += Math.max(it.total, it.loaded);
+          } else {
+            anyUnknown = true;
+            total += it.loaded;
+          }
+          if (!it.done) anyActive = true;
+        }
+        const bar = document.getElementById("rsw_bg_bar");
+        const txt = document.getElementById("rsw_bg_text");
+        if (bgHideTimer) {
+          clearTimeout(bgHideTimer);
+          bgHideTimer = 0;
+        }
+        pill.style.display = "flex";
+        pill.style.opacity = "1";
+        const pct = total > 0 && !anyUnknown
+          ? Math.min(100, Math.round((loaded / total) * 100))
+          : (anyActive ? 60 : 100);
+        if (bar) bar.style.width = `${pct}%`;
+        if (txt) {
+          const bytesStr = !anyUnknown && total > 0
+            ? `${fmtMB(loaded)} / ${fmtMB(total)}`
+            : fmtMB(loaded);
+          txt.textContent = anyActive
+            ? `Downloading assets · ${bytesStr}`
+            : `Assets ready · ${bytesStr}`;
+        }
+        if (!anyActive) {
+          bgHideTimer = setTimeout(() => {
+            pill.style.opacity = "0";
+            setTimeout(() => {
+              if (pill.style.opacity === "0") {
+                pill.style.display = "none";
+                bgItems.clear();
+              }
+            }, 320);
+          }, 1200);
+        }
+      };
+
+      window.fetch = async function (input, init) {
+        const url = typeof input === "string" ? input : (input && input.url) || "";
+        const method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
+        const info = method === "GET" ? classify(url) : null;
+        const resp = await origFetch(input, init);
+        if (!info || !resp.ok || !resp.body) return resp;
+
+        const uncompressedHdr = Number(resp.headers.get("x-uncompressed-length") || 0);
+        const contentLen = Number(resp.headers.get("content-length") || 0);
+        const isEncoded = !!resp.headers.get("content-encoding");
+        // Ignore tiny ZIP header/EOCD Range probes (< 128 KB) on setup.rbxcdn.com
+        if (info.phase === "bg" && contentLen > 0 && contentLen < 131072 && /setup\.rbxcdn\.com/i.test(url)) {
+          return resp;
+        }
+        const total = uncompressedHdr > 0 ? uncompressedHdr : (!isEncoded && contentLen > 0 ? contentLen : 0);
+        const id = nextId++;
+        const bucket = info.phase === "boot" ? bootItems : bgItems;
+        const entry = { loaded: 0, total, done: false, label: info.label };
+        bucket.set(id, entry);
+        render();
+
+        const reader = resp.body.getReader();
+        let lastRender = 0;
+        const stream = new ReadableStream({
+          async pull(controller) {
+            try {
+              const { done, value } = await reader.read();
+              if (done) {
+                entry.done = true;
+                if (entry.total > 0) entry.loaded = Math.max(entry.loaded, entry.total);
+                render();
+                controller.close();
+                return;
+              }
+              if (value) {
+                entry.loaded += value.byteLength;
+                const now = performance.now();
+                if (now - lastRender > 50) {
+                  lastRender = now;
+                  render();
+                }
+                controller.enqueue(value);
+              }
+            } catch (err) {
+              entry.done = true;
+              render();
+              controller.error(err);
+            }
+          },
+          cancel(reason) {
+            entry.done = true;
+            render();
+            return reader.cancel(reason);
+          },
+        });
+        const headers = new Headers(resp.headers);
+        headers.delete("content-encoding");
+        headers.delete("content-length");
+        const wrapped = new Response(stream, {
+          status: resp.status,
+          statusText: resp.statusText,
+          headers,
+        });
+        try { wrapped.__rswUrl = url; } catch {}
+        return wrapped;
+      };
+
+      const showBootLoadError = (err) => {
+        const overlay = document.getElementById("loading_overlay");
+        if (!overlay || overlay.querySelector(".error-box")) return;
+        const msg = err && (err.message || String(err)) || "Unknown error";
+        overlay.innerHTML =
+          '<div class="error-box">' +
+            '<h2>Failed to load Rustudio Web</h2>' +
+            '<p>The WebAssembly download was interrupted or failed. Check your connection and try again.</p>' +
+            '<pre></pre>' +
+            '<div class="error-actions">' +
+              '<a class="error-btn" href="#" id="rsw_reload_btn">Reload</a>' +
+            '</div>' +
+          '</div>';
+        const pre = overlay.querySelector("pre");
+        if (pre) pre.textContent = msg;
+        const btn = overlay.querySelector("#rsw_reload_btn");
+        if (btn) {
+          btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            location.reload();
+          });
+        }
+      };
+
+      const resolveWasmUrl = (src) => {
+        if (src && typeof src === "object") {
+          if (typeof src.__rswUrl === "string" && src.__rswUrl) return src.__rswUrl;
+          if (typeof src.url === "string" && src.url) return src.url;
+        }
+        const link =
+          document.querySelector('link[rel="preload"][as="fetch"][type="application/wasm"]') ||
+          document.querySelector('link[rel="preload"][as="fetch"]');
+        return link ? link.getAttribute("href") : null;
+      };
+
+      if (typeof WebAssembly !== "undefined" && typeof WebAssembly.instantiateStreaming === "function") {
+        const prevInstStream = WebAssembly.instantiateStreaming;
+        WebAssembly.instantiateStreaming = async function (source, imports) {
+          try {
+            const res = await prevInstStream.call(this, source, imports);
+            window.__rswWasmReady = true;
+            return res;
+          } catch (err) {
+            let resolvedSource = null;
+            try { resolvedSource = await source; } catch {}
+            const wasmUrl = resolveWasmUrl(resolvedSource);
+            if (!wasmUrl) {
+              showBootLoadError(err);
+              throw err;
+            }
+            console.warn("WASM streaming failed; retrying direct fetch:", err);
+            const sub = document.querySelector("#loading_overlay .subtitle");
+            if (sub) sub.textContent = "Download interrupted — retrying WebAssembly…";
+            try {
+              const retryResp = await origFetch(wasmUrl, { cache: "no-cache" });
+              if (!retryResp.ok) {
+                throw new Error(`HTTP ${retryResp.status} fetching ${wasmUrl}`);
+              }
+              const res = await prevInstStream.call(this, retryResp, imports);
+              window.__rswWasmReady = true;
+              return res;
+            } catch (retryErr) {
+              console.error("WASM retry failed:", retryErr);
+              showBootLoadError(retryErr);
+              throw retryErr;
+            }
+          }
+        };
+      }
+
+      if (typeof WebAssembly !== "undefined" && typeof WebAssembly.instantiate === "function") {
+        const prevInst = WebAssembly.instantiate;
+        WebAssembly.instantiate = async function (...args) {
+          const res = await prevInst.apply(this, args);
+          window.__rswWasmReady = true;
+          return res;
+        };
+      }
+
+      window.addEventListener("unhandledrejection", (e) => {
+        if (!window.__rswWasmReady && document.getElementById("loading_overlay")) {
+          const msg = String((e && e.reason && (e.reason.message || e.reason)) || "");
+          if (/WebAssembly|ReadableStream|Failed to fetch|NetworkError|module/i.test(msg)) {
+            showBootLoadError(e.reason);
+          }
+        }
+      });
+
+      // Re-render once #loading_overlay is removed so any background pill appears cleanly.
+      const mo = new MutationObserver(() => {
+        if (!document.getElementById("loading_overlay")) {
+          mo.disconnect();
+          render();
+        }
+      });
+      if (document.body) {
+        mo.observe(document.body, { childList: true });
+      } else {
+        window.addEventListener("DOMContentLoaded", () => {
+          if (document.body) mo.observe(document.body, { childList: true });
+          render();
+        });
+      }
+    })();
+
+    // Mobile/iPhone helpers: safe-area insets, touch detection, haptics, share & copy.
+    window.__rswIsMobile = () => {
+      const ua = navigator.userAgent || "";
+      if (/iPhone|iPad|iPod|Android|Mobile/i.test(ua)) return true;
+      const mm = window.matchMedia ? (q) => window.matchMedia(q).matches : () => false;
+      const coarse = mm("(pointer: coarse)");
+      const hasFine = mm("(any-pointer: fine)");
+      if (coarse && !hasFine) return true;
+      // iPadOS Safari in Desktop Mode reports Macintosh + maxTouchPoints > 1.
+      if (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1) {
+        return true;
+      }
+      return false;
+    };
+
+    // Start downloading the ~5 MB Studio boot bundle in parallel with WASM,
+    // then immediately prefetch DataModelPatch.rbxm on desktop so real Roblox
+    // CoreScripts are ready before the user taps Play. Mobile skips the 17 MB
+    // DataModelPatch.rbxm by default (decoding it synchronously on Play stalls
+    // mobile CPUs and trips mobile GPU/OOM kills; pass ?core=1 to opt in).
+    window.__rswBootPack = fetch("./studio-boot.pack.gz")
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .catch(() => null);
+    const isConstrainedBoot = window.__rswIsMobile() || window.__rswIsXbox() || window.__rswIsMobileGpu();
+    if ((!isConstrainedBoot || location.search.includes("core=1")) && !location.search.includes("nocore=1")) {
+      window.__rswCorePatch = window.__rswBootPack.then((boot) =>
+        boot
+          ? fetch("./DataModelPatch.rbxm")
+              .then((r) => (r.ok ? r.arrayBuffer() : null))
+              .catch(() => null)
+          : null
+      );
+    }
+
+    // Suppress native browser context menu on touch long-press over the canvas,
+    // while keeping native Copy/Paste/Select All menus working inside the DOM Script Editor.
+    window.addEventListener("contextmenu", (e) => {
+      if (window.__rswScriptDom && window.__rswScriptDom.isInside(e.target)) return;
+      e.preventDefault();
+    });
+
+    // Prevent browser default hotkeys (bookmark Ctrl+D, find Ctrl+F/G, view-source
+    // Ctrl+U, address bar Ctrl+L, history Ctrl+H, rotate Ctrl+R, tab switch
+    // Ctrl+1..4/9, F5 Play, plus any custom user shortcuts) so Rustudio shortcuts
+    // reach egui cleanly, while keeping clipboard (Ctrl+C/V/X), hard reload
+    // (Ctrl+Shift+R), and DevTools (F12 / Ctrl+Shift+I/J/C) working.
+    let rswCustomShortcuts = [];
+    let rswShortcutRecording = false;
+    window.__rswSetCustomShortcuts = (list) => {
+      rswCustomShortcuts = Array.isArray(list) ? list : [];
+    };
+    window.__rswSetShortcutRecording = (active) => {
+      rswShortcutRecording = !!active;
+    };
+    window.addEventListener("keydown", (e) => {
+      if (window.__rswScriptDom && window.__rswScriptDom.isInside(e.target)) return;
+      const k = (e.key || "").toLowerCase();
+      const hasCtrl = !!(e.ctrlKey || e.metaKey);
+      const isFnKey = /^f([1-9]|1[01])$/.test(k);
+      // Never block DevTools (F12 or Ctrl+Shift+I/J/C).
+      if (k === "f12" || (hasCtrl && e.shiftKey && (k === "i" || k === "j" || k === "c"))) {
+        return;
+      }
+      // While recording a keybind in Customize Shortcuts, keep browser combos
+      // (Ctrl+..., Alt+..., F1..F11) from opening browser menus/dialogs.
+      if (rswShortcutRecording) {
+        if (hasCtrl || e.altKey || isFnKey) {
+          e.preventDefault();
+        }
+        return;
+      }
+      // User-bound custom shortcuts (Ctrl/Alt/F1..F11) override browser defaults,
+      // while never breaking native browser clipboard (Ctrl+C/V/X) in text fields.
+      const isPlainClipboard = hasCtrl && !e.altKey && !e.shiftKey && (k === "c" || k === "v" || k === "x");
+      if (!isPlainClipboard && rswCustomShortcuts.length > 0 && (hasCtrl || e.altKey || isFnKey)) {
+        for (const sc of rswCustomShortcuts) {
+          if (
+            !!sc.ctrl === hasCtrl &&
+            !!sc.alt === !!e.altKey &&
+            !!sc.shift === !!e.shiftKey &&
+            sc.key === k
+          ) {
+            e.preventDefault();
+            return;
+          }
+        }
+      }
+      if (e.key === "F5") {
+        e.preventDefault();
+        return;
+      }
+      if (!hasCtrl) return;
+      if (k === "c" || k === "v" || k === "x" || k === "t" || k === "w" || k === "n") return;
+      // Block plain Ctrl+R so Rotate Selection works, while keeping Ctrl+Shift+R for hard reload.
+      if (k === "r") {
+        if (!e.shiftKey && !e.altKey) {
+          e.preventDefault();
+        }
+        return;
+      }
+      if (
+        k === "d" || k === "g" || k === "u" || k === "f" || k === "h" ||
+        k === "i" || k === "l" || k === "o" || k === "p" || k === "s" ||
+        k === "1" || k === "2" || k === "3" || k === "4" || k === "9" ||
+        k === "=" || k === "+" || k === "-" || k === "0"
+      ) {
+        e.preventDefault();
+      }
+    }, { capture: true });
+    // Keep Ctrl/Cmd+MouseWheel from zooming the browser page so the Script Editor
+    // (and canvas zoom) receive the wheel/zoom gesture directly.
+    window.addEventListener("wheel", (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
+    }, { passive: false, capture: true });
+
+    // Cap backing surface dimensions so:
+    // 1. 3x mobile screens stay at <=1.5x / 1920px (preventing iOS Safari / Android Jetsam OOM),
+    // 2. Xbox Edge (`SraKmd` SRA UWP sandbox) stays at <=1.0x / 1920px (2.25x less WebGL2 fill work),
+    // 3. `?dpr=<n>` overrides the backing DPR (0.5..4.0) for testing/low-end hardware, and
+    // 4. Any browser whose GPU limit is smaller than the physical viewport (e.g. Firefox / LibreWolf
+    //    `privacy.resistFingerprinting` capping WebGL2 `MAX_TEXTURE_SIZE` to 2048px while spoofing
+    //    `devicePixelRatio` to 2, or HiDPI desktop screens above 3840px) never exceeds wgpu's
+    //    `Surface::configure` `max_texture_dimension_2d` limit.
+    try {
+      const rawDprDesc = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
+      const getRawDpr = rawDprDesc && rawDprDesc.get
+        ? () => rawDprDesc.get.call(window) || 1
+        : (() => { const v = window.devicePixelRatio || 1; return () => v; })();
+      const isMob = window.__rswIsMobile();
+      const isXbox = window.__rswIsXbox();
+      const isMobGpu = window.__rswIsMobileGpu();
+      const dprParam = new URLSearchParams(location.search).get("dpr");
+      const parsedDpr = dprParam !== null ? Number(dprParam) : NaN;
+      const dprOverride = Number.isFinite(parsedDpr) && parsedDpr > 0
+        ? Math.min(4.0, Math.max(0.5, parsedDpr))
+        : null;
+      let maxDim = (isMob || isXbox || isMobGpu) ? 1920 : 3840;
+      window.__rswSetMaxSurfaceDim = (limit) => {
+        const n = Number(limit);
+        if (Number.isFinite(n) && n >= 256) {
+          maxDim = Math.min(maxDim, Math.floor(n));
+        }
+      };
+      const calcBaseDpr = (raw) => {
+        if (dprOverride !== null) return dprOverride;
+        if (isXbox) return Math.min(raw, 1.0);
+        if (isMob || isMobGpu) return Math.min(raw, 1.5);
+        return raw;
+      };
+      const calcDpr = () => {
+        const capped = calcBaseDpr(getRawDpr());
+        const css = window.__rswCanvasCss;
+        const maxCss = Math.max(
+          window.innerWidth || 0,
+          window.innerHeight || 0,
+          (css && css[0]) || 0,
+          (css && css[1]) || 0,
+          1
+        );
+        return Math.min(capped, maxDim / Math.ceil(maxCss));
+      };
+      Object.defineProperty(window, "devicePixelRatio", {
+        configurable: true,
+        get: calcDpr,
+      });
+      if (typeof ResizeObserverEntry !== "undefined") {
+        const dpDesc = Object.getOwnPropertyDescriptor(
+          ResizeObserverEntry.prototype,
+          "devicePixelContentBoxSize"
+        );
+        if (dpDesc && typeof dpDesc.get === "function" && typeof ResizeObserverSize !== "undefined") {
+          Object.defineProperty(ResizeObserverEntry.prototype, "devicePixelContentBoxSize", {
+            configurable: true,
+            get() {
+              const list = dpDesc.get.call(this);
+              if (!list || !list.length) return list;
+              const first = list[0];
+              let w = first.inlineSize;
+              let h = first.blockSize;
+              const raw = getRawDpr();
+              const targetDpr = calcBaseDpr(raw);
+              if (raw > 0 && Math.abs(targetDpr - raw) > 1e-4) {
+                const s = targetDpr / raw;
+                w = Math.max(1, Math.floor(w * s));
+                h = Math.max(1, Math.floor(h * s));
+              }
+              if (w > maxDim || h > maxDim) {
+                const s = maxDim / Math.max(w, h);
+                w = Math.max(1, Math.min(maxDim, Math.floor(w * s)));
+                h = Math.max(1, Math.min(maxDim, Math.floor(h * s)));
+              }
+              if (w === first.inlineSize && h === first.blockSize) return list;
+              return [
+                Object.create(ResizeObserverSize.prototype, {
+                  inlineSize: { value: w, enumerable: true },
+                  blockSize: { value: h, enumerable: true },
+                }),
+              ];
+            },
+          });
+        } else {
+          delete ResizeObserverEntry.prototype.devicePixelContentBoxSize;
+        }
+      }
+    } catch {}
+    window.__rswSafeInsets = () => {
+      const cs = getComputedStyle(document.documentElement);
+      const px = (v) => { const n = parseFloat(cs.getPropertyValue(v)); return Number.isFinite(n) ? n : 0; };
+      let l = px("--sal"), t = px("--sat"), r = px("--sar"), b = px("--sab");
+      // iOS Safari reports symmetrical horizontal safe-area insets in landscape
+      // (e.g. 47–59px on both left and right) even though the notch / Dynamic Island
+      // is only on one side, leaving a large empty gap on the opposite edge.
+      // Keep the full inset on the hardware-cutout side and trim the opposite side
+      // to a small corner margin so right-docked drawers and top pills sit flush.
+      if (l > 24 && r > 24 && Math.abs(l - r) < 4) {
+        const ang = typeof window.orientation === "number"
+          ? window.orientation
+          : (screen.orientation && typeof screen.orientation.angle === "number" ? screen.orientation.angle : null);
+        const otype = screen.orientation && typeof screen.orientation.type === "string"
+          ? screen.orientation.type
+          : "";
+        if (ang === 90 || (ang === null && otype === "landscape-primary")) {
+          r = Math.min(r, 8);
+        } else if (ang === -90 || ang === 270 || (ang === null && otype === "landscape-secondary")) {
+          l = Math.min(l, 8);
+        }
+      }
+      return [l, t, r, b];
+    };
+    // Raw Roblox-parity safe insets for Play mode: keep symmetrical horizontal
+    // insets on iOS landscape (so centered game UI stays centered) and drop
+    // the landscape bottom home-indicator inset (matching Roblox's iOS behavior).
+    window.__rswPlaySafeInsets = () => {
+      const cs = getComputedStyle(document.documentElement);
+      const px = (v) => { const n = parseFloat(cs.getPropertyValue(v)); return Number.isFinite(n) ? n : 0; };
+      const l = px("--sal"), t = px("--sat"), r = px("--sar");
+      let b = px("--sab");
+      const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || "")
+        || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      if (isIos && window.innerWidth > window.innerHeight) {
+        b = 0;
+      }
+      return [l, t, r, b];
+    };
+    window.__rswImeHeight = () => {
+      try {
+        const vv = window.visualViewport;
+        if (!vv) return 0;
+        const ae = document.activeElement;
+        const editing = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable);
+        if (!editing) return 0;
+        const h = window.innerHeight - vv.height - vv.offsetTop;
+        return h > 80 ? h : 0;
+      } catch {
+        return 0;
+      }
+    };
+    window.__rswHaptic = (kind) => {
+      try {
+        if (!navigator.vibrate) return;
+        if (kind === 0) navigator.vibrate(10);
+        else if (kind === 2) navigator.vibrate(28);
+        else if (kind === 3) navigator.vibrate([14, 40, 14]);
+        else navigator.vibrate(16);
+      } catch {}
+    };
+    const rswShowCopySheet = (text) => {
+      try {
+        const existing = document.getElementById("rsw-copy-sheet");
+        if (existing) existing.remove();
+        const bar = document.createElement("div");
+        bar.id = "rsw-copy-sheet";
+        bar.style.cssText =
+          "position:fixed;left:12px;right:12px;bottom:max(16px,env(safe-area-inset-bottom));z-index:2147483647;" +
+          "background:#1e222b;color:#f3f5f9;border:1px solid #3c4456;border-radius:10px;padding:10px 12px;" +
+          "display:flex;align-items:center;gap:10px;box-shadow:0 10px 28px rgba(0,0,0,0.55);" +
+          "font:13px/1.35 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;";
+        const preview = document.createElement("input");
+        preview.type = "text";
+        preview.readOnly = true;
+        preview.value = text;
+        preview.style.cssText =
+          "flex:1;min-width:0;background:#11141a;color:#e6eaf2;border:1px solid #2e3545;border-radius:6px;" +
+          "padding:7px 8px;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;";
+        preview.addEventListener("focus", () => preview.select());
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "Copy";
+        btn.style.cssText =
+          "background:#00a2ff;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-weight:600;font-size:13px;flex-shrink:0;";
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.textContent = "✕";
+        closeBtn.style.cssText =
+          "background:transparent;color:#9aa3b5;border:0;padding:6px 8px;font-size:15px;flex-shrink:0;";
+        const dismiss = () => { if (bar.parentNode) bar.remove(); };
+        closeBtn.addEventListener("click", dismiss);
+        btn.addEventListener("click", () => {
+          let ok = false;
+          try {
+            preview.focus();
+            preview.select();
+            preview.setSelectionRange(0, text.length);
+            ok = document.execCommand("copy");
+          } catch {}
+          if (!ok && navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(() => {
+              btn.textContent = "Copied!";
+              setTimeout(dismiss, 900);
+            }).catch(() => {});
+            return;
+          }
+          btn.textContent = ok ? "Copied!" : "Select & Copy";
+          if (ok) setTimeout(dismiss, 900);
+        });
+        bar.appendChild(preview);
+        bar.appendChild(btn);
+        bar.appendChild(closeBtn);
+        document.body.appendChild(bar);
+      } catch {
+        try { window.prompt("Copy text:", text); } catch {}
+      }
+    };
+    const rswExecCommandCopy = (text) => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.cssText = "position:fixed;top:0;left:0;width:2px;height:2px;opacity:0;";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        const ok = document.execCommand("copy");
+        ta.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    };
+    window.__rswCopyText = (text) => {
+      // On iOS Safari, navigator.clipboard.writeText rejects with NotAllowedError
+      // when invoked from requestAnimationFrame (outside a live DOM click gesture).
+      // Fall back to execCommand and, if Safari still blocks it, show a native
+      // DOM copy bar whose button fires inside a real user gesture.
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(text).catch(() => {
+            if (!rswExecCommandCopy(text)) rswShowCopySheet(text);
+          });
+          return true;
+        }
+      } catch {}
+      if (rswExecCommandCopy(text)) return true;
+      rswShowCopySheet(text);
+      return false;
+    };
+    window.__rswPromptPaste = () => {
+      return window.prompt("Paste from clipboard:") || "";
+    };
+    window.__rswShareText = (title, text) => {
+      if (navigator.share) {
+        navigator.share({ title: title || "Rustudio Layout", text }).catch(() => {});
+        return true;
+      }
+      window.__rswCopyText(text);
+      return false;
+    };
+    // Detect hosting capabilities for the Roblox Sign-in UI:
+    //   0 = static (no /__rbx proxy reachable -> sign-in unavailable)
+    //   1 = hosted (remote web host with /__rbx proxy -> cookie sign-in only)
+    //   2 = local  (localhost / LAN / Tailscale with /__rbx proxy -> cookie + Quick Sign-in)
+    (() => {
+      const h = (location.hostname || "").toLowerCase();
+      const isLocalHost =
+        h === "localhost" ||
+        h === "127.0.0.1" ||
+        h === "::1" ||
+        h === "[::1]" ||
+        h.endsWith(".local") ||
+        /^10\./.test(h) ||
+        /^192\.168\./.test(h) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+        /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h);
+      let state = isLocalHost ? 2 : 1;
+      window.__rswAuthMode = () => state;
+      // Avoid burning a Cloudflare Worker invocation on every page load on the
+      // official hosted origin where `/__rbx/` is always mounted.
+      if (h === "web.rustudio.org") {
+        return;
+      }
+      const healthCacheKey = "rustudio_rbx_health_v1:" + location.origin;
+      if (!isLocalHost) {
+        try {
+          const cached = sessionStorage.getItem(healthCacheKey);
+          if (cached === "1" || cached === "0") {
+            state = Number(cached);
+            return;
+          }
+        } catch {}
+      }
+      fetch("./__rbx_health", { cache: "no-store" })
+        .then(async (r) => {
+          const txt = r.ok ? (await r.text()).trim() : "";
+          state = txt === "ok" ? (isLocalHost ? 2 : 1) : 0;
+          if (!isLocalHost) {
+            try { sessionStorage.setItem(healthCacheKey, String(state)); } catch {}
+          }
+        })
+        .catch(() => {
+          state = 0;
+        });
+    })();
+    window.__rswSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    (() => {
+      const HTTP_CACHE_NAME = "rustudio-rbx-http-v1";
+      const ASSET_CACHE_NAME = "rustudio-rbx-assets-v1";
+      const HTTP_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+      const ASSET_CACHE_MAX_BYTES = 24 * 1024 * 1024;
+      const HTTP_CACHE_MAX_ENTRIES = 2000;
+      const ASSET_CACHE_MAX_ENTRIES = 2500;
+      const RBXCDN_RE = /^([a-z0-9-]+\.)+rbxcdn\.com$/i;
+      const directCorsBlocked = new Set();
+      const inflightGets = new Map();
+      let httpWrites = 0;
+      let assetWrites = 0;
+
+      function openCache(name, holder) {
+        if (typeof caches === "undefined") return Promise.resolve(null);
+        if (!holder.p) {
+          holder.p = caches.open(name).catch(() => null);
+        }
+        return holder.p;
+      }
+      const httpHolder = { p: null };
+      const assetHolder = { p: null };
+
+      async function pruneCache(cache, maxEntries, dropCount) {
+        try {
+          const keys = await cache.keys();
+          if (keys.length > maxEntries) {
+            const toDrop = keys.slice(0, Math.min(dropCount, keys.length - maxEntries + dropCount));
+            await Promise.all(toDrop.map((k) => cache.delete(k).catch(() => {})));
+          }
+        } catch {}
+      }
+
+      function cacheTtlMsForUrl(rawUrl) {
+        let u;
+        try {
+          u = new URL(rawUrl);
+        } catch {
+          return 0;
+        }
+        const host = u.hostname.toLowerCase();
+        const p = u.pathname;
+        if (RBXCDN_RE.test(host)) return 7 * 86400 * 1000;
+        if (host === "develop.roblox.com" && p === "/v1/gametemplates") return 6 * 3600 * 1000;
+        if (host === "economy.roblox.com" && /^\/v2\/assets\/\d+\/details$/i.test(p)) return 6 * 3600 * 1000;
+        if (host === "apis.roblox.com" && /^\/game-passes\/v1\/game-passes\/\d+\/product-info$/i.test(p)) return 6 * 3600 * 1000;
+        if (host === "thumbnails.roblox.com" && p.startsWith("/v1/")) return 3600 * 1000;
+        return 0;
+      }
+
+      function parseRbxCdnHost(rawUrl) {
+        try {
+          const u = new URL(rawUrl);
+          if (u.protocol !== "https:") return null;
+          const h = u.hostname.toLowerCase();
+          return RBXCDN_RE.test(h) ? h : null;
+        } catch {
+          return null;
+        }
+      }
+
+      function hasCustomNonSimpleHeaders(extraHeaders) {
+        if (!extraHeaders || typeof extraHeaders !== "object") return false;
+        for (const [k, v] of Object.entries(extraHeaders)) {
+          if (v == null) continue;
+          const kl = String(k).toLowerCase();
+          if (kl !== "accept") return true;
+        }
+        return false;
+      }
+
+      async function readRespObject(resp) {
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const respHeaders = {};
+        resp.headers.forEach((v, k) => {
+          respHeaders[k.toLowerCase()] = v;
+        });
+        return {
+          status: resp.status,
+          csrf: resp.headers.get("x-csrf-token") || "",
+          setCookie: resp.headers.get("x-rbx-set-cookie") || "",
+          challenge: resp.headers.get("rblx-challenge-id") || "",
+          contentType: resp.headers.get("content-type") || "",
+          headers: respHeaders,
+          bytes: buf,
+        };
+      }
+
+      window.__rswAssetCacheGet = async (key) => {
+        const cache = await openCache(ASSET_CACHE_NAME, assetHolder);
+        if (!cache) return null;
+        try {
+          const match = await cache.match("https://rustudio.local/" + key);
+          if (!match || !match.ok) return null;
+          const ab = await match.arrayBuffer();
+          return ab.byteLength > 0 ? new Uint8Array(ab) : null;
+        } catch {
+          return null;
+        }
+      };
+
+      window.__rswAssetCachePut = async (key, bytes) => {
+        if (!bytes || !bytes.length || bytes.length > ASSET_CACHE_MAX_BYTES) return;
+        const cache = await openCache(ASSET_CACHE_NAME, assetHolder);
+        if (!cache) return;
+        try {
+          const copy = bytes instanceof Uint8Array ? bytes.slice() : new Uint8Array(bytes);
+          await cache.put(
+            "https://rustudio.local/" + key,
+            new Response(copy, {
+              status: 200,
+              headers: {
+                "Content-Type": "application/octet-stream",
+                "x-rsw-cached-at": String(Date.now()),
+              },
+            })
+          );
+          if (++assetWrites % 50 === 0) {
+            pruneCache(cache, ASSET_CACHE_MAX_ENTRIES, 300);
+          }
+        } catch {}
+      };
+
+      window.__rswRbxFetch = async (method, url, cookie, csrf, contentType, bodyBytes, extraHeaders) => {
+        const m = String(method || "GET").toUpperCase();
+        const isAnonGet = !cookie && !csrf && !contentType && m === "GET" && !hasCustomNonSimpleHeaders(extraHeaders);
+        const ttlMs = isAnonGet ? cacheTtlMsForUrl(url) : 0;
+
+        if (ttlMs > 0) {
+          const cache = await openCache(HTTP_CACHE_NAME, httpHolder);
+          if (cache) {
+            try {
+              const hit = await cache.match(url);
+              if (hit && hit.ok) {
+                const ts = Number(hit.headers.get("x-rsw-cached-at") || "0");
+                if (ts > 0 && Date.now() - ts < ttlMs) {
+                  return await readRespObject(hit);
+                }
+              }
+            } catch {}
+          }
+        }
+
+        const runFetch = async () => {
+          // Try direct browser CORS for unauthenticated *.rbxcdn.com GET/HEAD so
+          // CDN asset/thumbnail blobs bypass our Cloudflare Worker completely.
+          const cdnHost =
+            !cookie && !csrf && !contentType && (m === "GET" || m === "HEAD") && !hasCustomNonSimpleHeaders(extraHeaders)
+              ? parseRbxCdnHost(url)
+              : null;
+          if (cdnHost && !directCorsBlocked.has(cdnHost)) {
+            try {
+              const directResp = await fetch(url, { method: m, mode: "cors" });
+              const out = await readRespObject(directResp);
+              if (ttlMs > 0 && out.status === 200 && out.bytes.length > 0 && out.bytes.length <= HTTP_CACHE_MAX_BYTES) {
+                openCache(HTTP_CACHE_NAME, httpHolder).then((cache) => {
+                  if (!cache) return;
+                  cache.put(
+                    url,
+                    new Response(out.bytes.slice(), {
+                      status: 200,
+                      headers: {
+                        "Content-Type": out.contentType || "application/octet-stream",
+                        "x-rsw-cached-at": String(Date.now()),
+                      },
+                    })
+                  ).catch(() => {});
+                  if (++httpWrites % 50 === 0) {
+                    pruneCache(cache, HTTP_CACHE_MAX_ENTRIES, 200);
+                  }
+                });
+              }
+              return out;
+            } catch {
+              directCorsBlocked.add(cdnHost);
+            }
+          }
+
+          let target = url;
+          if (url.startsWith("https://")) {
+            target = "./__rbx/" + url.slice("https://".length);
+          } else if (url.startsWith("http://")) {
+            target = "./__rbx/" + url.slice("http://".length);
+          }
+          const headers = {};
+          if (cookie) headers["x-rbx-cookie"] = cookie;
+          if (csrf) headers["x-csrf-token"] = csrf;
+          if (contentType) headers["Content-Type"] = contentType;
+          if (extraHeaders && typeof extraHeaders === "object") {
+            for (const [k, v] of Object.entries(extraHeaders)) {
+              if (v == null) continue;
+              const kl = String(k).toLowerCase();
+              if (kl === "user-agent") {
+                headers["x-rbx-user-agent"] = String(v);
+              } else {
+                headers[k] = String(v);
+              }
+            }
+          }
+          const init = { method: m, headers };
+          if (bodyBytes && bodyBytes.length > 0 && m !== "GET" && m !== "HEAD") {
+            init.body = bodyBytes;
+          }
+          const resp = await fetch(target, init);
+          const out = await readRespObject(resp);
+          if (ttlMs > 0 && out.status === 200 && out.bytes.length > 0 && out.bytes.length <= HTTP_CACHE_MAX_BYTES) {
+            openCache(HTTP_CACHE_NAME, httpHolder).then((cache) => {
+              if (!cache) return;
+              cache.put(
+                url,
+                new Response(out.bytes.slice(), {
+                  status: 200,
+                  headers: {
+                    "Content-Type": out.contentType || "application/octet-stream",
+                    "x-rsw-cached-at": String(Date.now()),
+                  },
+                })
+              ).catch(() => {});
+              if (++httpWrites % 50 === 0) {
+                pruneCache(cache, HTTP_CACHE_MAX_ENTRIES, 200);
+              }
+            });
+          }
+          return out;
+        };
+
+        if (isAnonGet) {
+          const existing = inflightGets.get(url);
+          if (existing) {
+            const res = await existing;
+            return { ...res, bytes: res.bytes.slice() };
+          }
+          const p = runFetch();
+          inflightGets.set(url, p);
+          try {
+            const res = await p;
+            return { ...res, bytes: res.bytes.slice() };
+          } finally {
+            inflightGets.delete(url);
+          }
+        }
+        return await runFetch();
+      };
+    })();
+    window.__rswTcRelayUrl = (host, port) => {
+      let base = "";
+      try {
+        base = localStorage.getItem("rustudio_tc_relay_url") || "";
+      } catch {}
+      if (!base) {
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        base = `${proto}//${location.host}/__tc_udp`;
+      }
+      const sep = base.includes("?") ? "&" : "?";
+      return `${base}${sep}host=${encodeURIComponent(String(host))}&port=${encodeURIComponent(String(port))}`;
+    };
+    // Persistent IndexedDB blob store for Rustudio Web plugins (local .lua/.rbxm/.rbxmx
+    // uploads and downloaded Creator Store .rbxm files). Preloads immediately on page
+    // startup so WASM hydrates its virtual plugin store with zero async wait on reads.
+    (() => {
+      const DB_NAME = "rustudio_plugins_v1";
+      const STORE = "files";
+      let db = null;
+      let ready = false;
+      let initial = [];
+      let initialTaken = false;
+      const pendingOps = [];
+
+      function runOp(op) {
+        if (!db) {
+          if (!ready) pendingOps.push(op);
+          return;
+        }
+        try {
+          const tx = db.transaction(STORE, "readwrite");
+          const st = tx.objectStore(STORE);
+          if (op.t === "put") {
+            st.put(op.v, op.k);
+          } else if (op.t === "del") {
+            st.delete(op.k);
+          } else if (op.t === "delPrefix") {
+            const req = st.openKeyCursor();
+            req.onsuccess = () => {
+              const cur = req.result;
+              if (!cur) return;
+              if (typeof cur.key === "string" && cur.key.startsWith(op.k)) {
+                st.delete(cur.key);
+              }
+              cur.continue();
+            };
+          }
+        } catch {}
+      }
+
+      try {
+        if (typeof indexedDB === "undefined") {
+          ready = true;
+        } else {
+          const openReq = indexedDB.open(DB_NAME, 1);
+          openReq.onupgradeneeded = () => {
+            const d = openReq.result;
+            if (!d.objectStoreNames.contains(STORE)) {
+              d.createObjectStore(STORE);
+            }
+          };
+          openReq.onerror = () => {
+            ready = true;
+          };
+          openReq.onsuccess = () => {
+            db = openReq.result;
+            try {
+              const tx = db.transaction(STORE, "readonly");
+              const st = tx.objectStore(STORE);
+              const rows = [];
+              const curReq = st.openCursor();
+              curReq.onsuccess = () => {
+                const cur = curReq.result;
+                if (cur) {
+                  const val = cur.value;
+                  const bytes =
+                    val instanceof Uint8Array
+                      ? val
+                      : val instanceof ArrayBuffer
+                        ? new Uint8Array(val)
+                        : null;
+                  if (typeof cur.key === "string" && bytes) {
+                    rows.push({ key: cur.key, bytes });
+                  }
+                  cur.continue();
+                } else {
+                  initial = rows;
+                  ready = true;
+                  while (pendingOps.length > 0) {
+                    runOp(pendingOps.shift());
+                  }
+                }
+              };
+              curReq.onerror = () => {
+                ready = true;
+              };
+            } catch {
+              ready = true;
+            }
+          };
+        }
+      } catch {
+        ready = true;
+      }
+
+      window.__rswPluginsIdb = {
+        ready: () => ready,
+        takeInitial: () => {
+          if (!ready || initialTaken) return null;
+          initialTaken = true;
+          const out = initial;
+          initial = [];
+          return out;
+        },
+        put: (key, bytes) => {
+          const copy = bytes instanceof Uint8Array ? new Uint8Array(bytes) : new Uint8Array(bytes || []);
+          runOp({ t: "put", k: String(key), v: copy });
+        },
+        del: (key) => {
+          runOp({ t: "del", k: String(key) });
+        },
+        delPrefix: (prefix) => {
+          runOp({ t: "delPrefix", k: String(prefix) });
+        },
+      };
+    })();
+  </script>
+  <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+    }
+    html, body {
+      position: relative;
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #191a1f;
+      color: #e6ebf2;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+    @media (display-mode: standalone), (display-mode: fullscreen) {
+      html, body {
+        height: 100vh;
+        min-height: 100vh;
+      }
+    }
+    #rustudio_canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    #loading_overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: #19191b;
+      z-index: 10;
+    }
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid #2e323c;
+      border-top-color: #46a5ff;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .subtitle {
+      font-size: 13px;
+      color: #9ba5b8;
+    }
+    .progress-wrap {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      width: min(280px, 78vw);
+    }
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: #272b34;
+      overflow: hidden;
+    }
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #3b82f6, #46a5ff);
+      transition: width 120ms ease-out;
+    }
+    .progress-meta {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: #8b95a8;
+    }
+    #rsw_bg_progress {
+      position: fixed;
+      right: calc(14px + var(--sar));
+      bottom: calc(30px + var(--sab));
+      z-index: 9;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 210px;
+      max-width: min(280px, 80vw);
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: rgba(25, 25, 27, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      pointer-events: none;
+      transition: opacity 280ms ease;
+    }
+    #rsw_bg_text {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: #c8d1e0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #rsw_bg_progress .progress-track {
+      height: 4px;
+    }
+    #rsw_debug_pill {
+      position: fixed;
+      left: calc(14px + var(--sal));
+      bottom: calc(30px + var(--sab));
+      z-index: 12;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgba(25, 25, 27, 0.92);
+      border: 1px solid rgba(70, 165, 255, 0.35);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+      font-size: 12px;
+      color: #c8d1e0;
+      pointer-events: auto;
+    }
+    #rsw_debug_pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #46a5ff;
+      flex: 0 0 auto;
+    }
+    #rsw_debug_pill code {
+      color: #e6ebf2;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+    #rsw_debug_pill button {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e6ebf2;
+      border-radius: 5px;
+      padding: 2px 7px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    #rsw_debug_pill button:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+    .error-box {
+      max-width: 640px;
+      padding: 20px 24px;
+      border-radius: 8px;
+      background: #281c1e;
+      border: 1px solid #8a363c;
+      color: #f6d4d6;
+    }
+    .error-box pre {
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 12px;
+      margin: 8px 0 0;
+    }
+    .error-box .error-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .error-box a.error-btn {
+      display: inline-block;
+      padding: 7px 14px;
+      border-radius: 6px;
+      background: #4e73ff;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .error-box a.error-btn:hover {
+      background: #6284ff;
+    }
+    .error-box a.error-btn.secondary {
+      background: rgba(255, 255, 255, 0.1);
+      color: #f6d4d6;
+    }
+    .error-box a.error-btn.secondary:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+  </style>
+<link rel="modulepreload" href="/rustudio-web-4188e566fc4006e4.js" crossorigin="anonymous" integrity="sha384-4jXINVa41TMj8U7fcjizSBxUOGXDdrlxA807TJCFWrL8wjKTBI/PdehM2x/OlYsA"><link rel="preload" href="/rustudio-web-3f12b5d0177f724e_bg.wasm" crossorigin="anonymous" integrity="sha384-7cbtJvyvnfZezLi8BH7U1Mt0k3b9BZDDDUpVvozzG9PPj5NmfUjmLIrQAxCjfJMI" as="fetch" type="application/wasm"></head>
+<body>
+  <canvas id="rustudio_canvas"></canvas>
+  <div id="loading_overlay">
+    <div class="spinner"></div>
+    <div><strong>Loading Rustudio Web…</strong></div>
+    <div class="subtitle">Initializing WebAssembly &amp; WebGPU / WebGL2</div>
+    <div class="progress-wrap" id="loading_progress_wrap">
+      <div class="progress-track"><div class="progress-fill" id="loading_bar"></div></div>
+      <div class="progress-meta" id="loading_bytes"></div>
+    </div>
+  </div>
+  <div id="rsw_bg_progress">
+    <div id="rsw_bg_text">Downloading assets…</div>
+    <div class="progress-track"><div class="progress-fill" id="rsw_bg_bar"></div></div>
+  </div>
+  <div id="rsw_debug_pill">
+    <span class="dot"></span>
+    <span>Debug</span>
+    <code id="rsw_debug_id"></code>
+    <button id="rsw_debug_copy" type="button">Copy logs</button>
+    <button id="rsw_debug_close" type="button" aria-label="Hide">×</button>
+  </div>
+</body>
+</html>
